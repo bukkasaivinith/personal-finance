@@ -869,7 +869,6 @@ export function AnalyticsView({ transactions }: { transactions: AnalyticsTransac
       <div className="metrics-grid">
         <Metric label="Income" value={formatMoney(analytics.income)} foot={previous ? 'Previous ' + formatMoney(previous.income) : 'Selected period'} icon={<ArrowDownLeft size={16} />} />
         <Metric label="Expenses" value={formatMoney(analytics.expense)} foot={previous ? 'Previous ' + formatMoney(previous.expense) : 'Selected period'} icon={<ArrowUpRight size={16} />} />
-        <Metric label="Net cash flow" value={formatMoney(analytics.balance)} foot={previous ? 'Previous ' + formatMoney(previous.balance) : 'Income minus expenses'} icon={<Wallet size={16} />} />
         <Metric label="Savings rate" value={savingsRate === null ? '—' : savingsRate + '%'} foot={`${formatMoney(rollups.savingsDeposits)} added to Savings from other accounts${savingsRate === null ? ' · No income in this period' : ''}`} icon={<PiggyBank size={16} />} />
         <Metric label="Largest expense" value={rollups.largestExpense ? formatMoney(rollups.largestExpense.amount) : '—'} foot={rollups.largestExpense?.name ?? 'No expenses in this period'} icon={<ArrowUpRight size={16} />} />
         <Metric label="Largest income" value={rollups.largestIncome ? formatMoney(rollups.largestIncome.amount) : '—'} foot={rollups.largestIncome?.name ?? 'No income in this period'} icon={<ArrowDownLeft size={16} />} />

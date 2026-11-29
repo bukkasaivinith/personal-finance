@@ -680,6 +680,13 @@ test('Analytics charts investments and savings and appends statement rows on scr
   const shownRows = statement.locator('tbody tr');
   const firstBatch = await shownRows.allTextContents();
   assert.equal(firstBatch.length, 25);
+  const metric = (label) => page.locator('.metric-card').filter({ has: page.locator('.metric-top > span', { hasText: new RegExp('^' + label + '$') }) }).locator('.metric-value');
+  assert.equal(await metric('Income').textContent(), '₹2,000');
+  assert.equal(await metric('Expenses').textContent(), '₹1,520');
+  assert.equal(await page.locator('.metric-top > span').filter({ hasText: /^Net cash flow$/ }).count(), 0);
+  assert.equal(await metric('Largest expense').textContent(), '₹1,000');
+  assert.equal(await metric('Largest income').textContent(), '₹2,000');
+  const totalsBeforeScrolling = await page.locator('.metric-value').allTextContents();
   assert.equal(await page.getByRole('button', { name: /^(Next|Previous)$/ }).count(), 0);
 
   const downloadReady = page.waitForEvent('download');
@@ -698,16 +705,22 @@ test('Analytics charts investments and savings and appends statement rows on scr
   await page.getByText('Showing 57 of 57', { exact: true }).waitFor();
   const allRows = await shownRows.allTextContents();
   assert.equal(allRows.length, 57);
+  assert.deepEqual(await page.locator('.metric-value').allTextContents(), totalsBeforeScrolling);
   assert.equal(new Set(allRows).size, 57);
   assert.deepEqual(allRows.slice(0, 25), firstBatch);
 
   await page.getByRole('combobox', { name: 'Source', exact: true }).click();
   await page.getByRole('option', { name: 'Savings', exact: true }).click();
   assert.equal(await statement.locator('tbody tr').count(), 3);
+  assert.equal(await metric('Income').textContent(), '₹0');
+  assert.equal(await metric('Expenses').textContent(), '₹0');
+  assert.equal(await savingsRate.locator('.metric-value').textContent(), '—');
+  await page.getByRole('button', { name: /Emergency fund \(Savings\).*₹660/ }).waitFor();
   assert.equal(await plot.getByRole('list', { name: 'Chart legend' }).getByText('Income', { exact: true }).count(), 0);
   await page.getByRole('combobox', { name: 'Source', exact: true }).click();
   await page.getByRole('option', { name: 'All', exact: true }).click();
   assert.equal(await shownRows.count(), 25);
+  assert.deepEqual(await page.locator('.metric-value').allTextContents(), totalsBeforeScrolling);
   assert.equal(rpcCalls.filter((name) => name === 'get_finance_transaction_page').length, readCount);
 
   await openFinancePage(page, 'Dashboard');
