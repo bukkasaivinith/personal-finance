@@ -795,10 +795,14 @@ export function AnalyticsView({ transactions }: { transactions: AnalyticsTransac
     const savings = new Map<string, { name: string; amount: number }>();
     let largestExpense: AnalyticsTransaction | undefined;
     let largestIncome: AnalyticsTransaction | undefined;
+    let savingsDepositsPaise = 0;
     const add = (groups: typeof categories, key: string, name: string, paise: number) => groups.set(key, { name, amount: (groups.get(key)?.amount ?? 0) + paise });
     for (const transaction of analytics.matches) {
       const paise = Math.round(transaction.amount * 100);
       if (transaction.kind === 'savings') {
+        if (transaction.savingsActivity === 'deposit' && (transaction.toAccountId || transaction.toAccountName)) {
+          savingsDepositsPaise += paise;
+        }
         add(savings, transaction.accountId, transaction.accountName, transaction.savingsActivity === 'withdrawal' ? -paise : paise);
         continue;
       }
@@ -810,10 +814,10 @@ export function AnalyticsView({ transactions }: { transactions: AnalyticsTransac
       } else if (!largestIncome || transaction.amount > largestIncome.amount) largestIncome = transaction;
       add(accounts, transaction.accountId, transaction.accountName, transaction.kind === 'income' ? paise : -paise);
     }
-    return { categories, types, accounts, savings, largestExpense, largestIncome };
+    return { categories, types, accounts, savings, largestExpense, largestIncome, savingsDeposits: savingsDepositsPaise / 100 };
   }, [analytics.matches]);
   const statement = useMemo(() => [...analytics.matches].sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? '')), [analytics.matches]);
-  const savingsRate = analytics.income ? Math.round((analytics.balance / analytics.income) * 100) : null;
+  const savingsRate = analytics.income ? Math.round((rollups.savingsDeposits / analytics.income) * 100) : null;
   const invalid = analytics.error || (!from || !to ? 'Choose both dates.' : '');
 
   const exportStatement = async (format: 'csv' | 'xlsx' | 'pdf') => {
@@ -866,7 +870,7 @@ export function AnalyticsView({ transactions }: { transactions: AnalyticsTransac
         <Metric label="Income" value={formatMoney(analytics.income)} foot={previous ? 'Previous ' + formatMoney(previous.income) : 'Selected period'} icon={<ArrowDownLeft size={16} />} />
         <Metric label="Expenses" value={formatMoney(analytics.expense)} foot={previous ? 'Previous ' + formatMoney(previous.expense) : 'Selected period'} icon={<ArrowUpRight size={16} />} />
         <Metric label="Net cash flow" value={formatMoney(analytics.balance)} foot={previous ? 'Previous ' + formatMoney(previous.balance) : 'Income minus expenses'} icon={<Wallet size={16} />} />
-        <Metric label="Savings rate" value={savingsRate === null ? '—' : savingsRate + '%'} foot="Share of income left over" icon={<PiggyBank size={16} />} />
+        <Metric label="Savings rate" value={savingsRate === null ? '—' : savingsRate + '%'} foot={`${formatMoney(rollups.savingsDeposits)} added to Savings from other accounts${savingsRate === null ? ' · No income in this period' : ''}`} icon={<PiggyBank size={16} />} />
         <Metric label="Largest expense" value={rollups.largestExpense ? formatMoney(rollups.largestExpense.amount) : '—'} foot={rollups.largestExpense?.name ?? 'No expenses in this period'} icon={<ArrowUpRight size={16} />} />
         <Metric label="Largest income" value={rollups.largestIncome ? formatMoney(rollups.largestIncome.amount) : '—'} foot={rollups.largestIncome?.name ?? 'No income in this period'} icon={<ArrowDownLeft size={16} />} />
         <Metric label="Daily average spend" value={formatMoney(analytics.expense / days)} foot={days + ' calendar days'} icon={<FileText size={16} />} />

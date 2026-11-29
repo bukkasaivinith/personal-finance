@@ -626,6 +626,7 @@ test('Analytics charts investments and savings and appends statement rows on scr
     openings: [savingsAccount],
     movements: [
       { id: 'deposit', savings_entry_id: savingsId, direction: 'deposit', amount: 240, note: 'Top-up',
+        finance_account_id: fixtureId, finance_account_name: 'Fixture account',
         recorded_at: date(14) + 'T20:30:00Z', savings_entries: { name: savingsAccount.name } },
       { id: 'withdrawal', savings_entry_id: savingsId, direction: 'withdrawal', amount: 80, note: '',
         recorded_at: date(15) + 'T04:00:00Z', savings_entries: { name: savingsAccount.name } },
@@ -635,6 +636,9 @@ test('Analytics charts investments and savings and appends statement rows on scr
   await page.goto(origin + '/analytics');
   await signIn(page);
   const statement = page.locator('.finance-analytics-table');
+  const savingsRate = page.locator('.metric-card').filter({ hasText: 'Savings rate' });
+  await savingsRate.getByText('12%', { exact: true }).waitFor();
+  await savingsRate.getByText('₹240 added to Savings from other accounts', { exact: true }).waitFor();
   await statement.getByRole('row').filter({ hasText: 'Savings deposit · Top-up' }).waitFor();
   assert.equal(await statement.locator('tbody tr').count(), 4);
   assert.ok((await statement.getByRole('row').filter({ hasText: 'Investment capital' }).textContent()).includes('Investments'));
@@ -672,6 +676,7 @@ test('Analytics charts investments and savings and appends statement rows on scr
   const readCount = rpcCalls.filter((name) => name === 'get_finance_transaction_page').length;
   await page.getByRole('button', { name: 'All time', exact: true }).click();
   await statement.getByRole('row').filter({ hasText: 'Savings opening balance' }).waitFor();
+  await savingsRate.getByText('12%', { exact: true }).waitFor();
   const shownRows = statement.locator('tbody tr');
   const firstBatch = await shownRows.allTextContents();
   assert.equal(firstBatch.length, 25);
