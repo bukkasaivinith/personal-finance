@@ -244,7 +244,6 @@ export function DashboardView({
     <>
       <SectionHeading
         title={userName ? `${userName}'s dashboard` : 'Personal Financing dashboard'}
-        description="Your all-time summary from all Analysis entries."
         action={
           <button className="text-button" type="button" onClick={() => onNavigate('analytics')}>
             View insights <ArrowUpRight size={14} />
