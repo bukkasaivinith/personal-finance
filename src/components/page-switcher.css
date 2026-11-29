@@ -6,8 +6,9 @@
   max-width: 100%;
   padding: 3.75px;
   border-radius: 10.5px;
-  background: var(--green-soft);
 }
+
+.page-switcher-ribbon { background: var(--green-soft); }
 
 .page-switcher a {
   display: flex;
