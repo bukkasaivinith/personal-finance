@@ -7,6 +7,7 @@ import { CurrentFinanceProfileContext } from '@/lib/current-finance-profile';
 import { activateCurrentSingleDeviceSession, endCurrentSingleDeviceSession, SESSION_REPLACED_NOTICE, validateCurrentSingleDeviceSession } from '@/lib/session-api';
 import { isFinanceTabSession, supabase } from '@/lib/supabase';
 import { browserSessionId } from '@/lib/session-identity';
+import { AdminWorkspace } from '@/components/admin-workspace';
 
 function profileNeedsName(profile: CurrentFinanceProfile | null): boolean {
   return !profile?.firstName || !profile.lastName;
@@ -137,7 +138,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (error || !sessionId) return <AuthShell><BrandlessError message={error || 'Your session is unavailable. Please sign in again.'} /></AuthShell>;
   if (!ready || !profile || profile.id !== session.user.id) return <AuthShell><p className="auth-status"><Loader2 size={18} className="auth-spin" /> Opening your workspace</p></AuthShell>;
   if (profileNeedsName(profile)) return <CompleteProfileForm email={profile.email} onComplete={(firstName, lastName) => setProfile((current) => current ? { ...current, firstName, lastName } : current)} />;
-  return <CurrentFinanceProfileContext.Provider key={sessionId} value={profile}>{children}</CurrentFinanceProfileContext.Provider>;
+  return <CurrentFinanceProfileContext.Provider key={sessionId} value={profile}>{profile.isAdmin ? <AdminWorkspace userId={profile.id} /> : children}</CurrentFinanceProfileContext.Provider>;
 }
 
 function BrandlessError({ message }: { message: string }) {

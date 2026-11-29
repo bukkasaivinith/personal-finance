@@ -34,10 +34,11 @@ test('IPO accounting on the complete application migration history', async (t) =
  const standardTypesMigration = '20261127150000_standard_transaction_types.sql';
  const privateWorkspacesMigration = '20261128120000_private_workspaces_per_user.sql';
  const linkedSavingsMigration = '20261129120000_link_savings_to_accounts.sql';
+ const adminMigration = '20261129140000_restore_platform_admin.sql';
  for (const name of (await readdir(directory)).filter(n => n.endsWith('.sql')).sort()) {
   if ([ownerMigration, disableIpoMigration, portfolioMigration, dematLotsMigration, editDematMigration, manageApplicationsMigration,
    allotmentDateMigration, savingsMigration, ipoResultsMigration, savingsHistoryMigration, ipoPresentValueMigration, ipoNotAllottedMigration,
-   financeReadsMigration, savingsEmojiMigration, standardTypesMigration, privateWorkspacesMigration, linkedSavingsMigration].includes(name)) continue; // Test each upgrade with existing data.
+   financeReadsMigration, savingsEmojiMigration, standardTypesMigration, privateWorkspacesMigration, linkedSavingsMigration, adminMigration].includes(name)) continue; // Test each upgrade with existing data.
   try { await db.exec(await readFile(new URL(name, directory), 'utf8')); }
   catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
  }
@@ -1013,5 +1014,30 @@ test('IPO accounting on the complete application migration history', async (t) =
   assert.deepEqual(await transactionIds(replacement), []);
   assert.equal(Number(await scalar('SELECT count(*) FROM public.accounts')), 0);
   assert.deepEqual((await readPortfolio()).applications, []);
+ });
+ await t.test('designated admin sees counts, suspends access and deletes users while ordinary users are denied', async () => {
+  await db.exec('RESET ROLE');
+  const admin = await scalar("SELECT id FROM auth.users WHERE email='bukkasaivinith2@gmail.com'"), adminSession = randomUUID();
+  await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)', [adminSession,admin]);
+  await db.exec(await readFile(new URL(adminMigration,directory),'utf8'));
+  await asUser(secondUser,secondSession);
+  await assert.rejects(db.query('SELECT public.list_platform_user_counts()'), /Administrator access/);
+  await assert.rejects(db.query('SELECT public.set_platform_user_suspension($1,true)', [admin]), /Administrator access/);
+  await asUser(admin,adminSession);
+  await openWorkspace();
+  assert.equal(await scalar('SELECT is_admin FROM public.get_current_finance_profile()'),true);
+  const usage=(await db.query('SELECT * FROM public.list_platform_user_counts() WHERE user_id=$1',[secondUser])).rows[0];
+  assert.deepEqual(Object.keys(usage),['user_id','transaction_count','category_count']);
+  assert.ok(Number(usage.transaction_count)>0);
+  await assert.rejects(db.query('SELECT public.set_platform_user_suspension($1,true)',[admin]), /own account/);
+  await db.query('SELECT public.set_platform_user_suspension($1,true)',[secondUser]);
+  await asUser(secondUser,secondSession);
+  assert.equal(await scalar('SELECT public.can_open_finance_workspace()'),false);
+  await asUser(admin,adminSession);
+  await db.query('SELECT public.set_platform_user_suspension($1,false)',[secondUser]);
+  await db.query('SELECT public.delete_platform_user($1)',[secondUser]);
+  await db.exec('RESET ROLE');
+  assert.equal(Number(await scalar('SELECT count(*) FROM auth.users WHERE id=$1',[secondUser])),0);
+  assert.equal(Number(await scalar('SELECT count(*) FROM public.transactions WHERE user_id=$1',[secondUser])),0);
  });
 });

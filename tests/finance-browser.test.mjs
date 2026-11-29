@@ -263,6 +263,57 @@ async function signIn(page, email = user.email) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
+test('administrator manages users and views only transaction and category counts', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page, rpcCalls } = await newPage(browser);
+  const otherId = 'a0000000-0000-4000-8000-000000000002';
+  let suspended = false;
+  let deleted = false;
+  let rejectWrite = true;
+  await page.route('**/rest/v1/rpc/*', async (route) => {
+    const name = new URL(route.request().url()).pathname.split('/').at(-1);
+    const json = (data, status = 200) => route.fulfill({ status, json: data, headers: { 'access-control-allow-origin': '*' } });
+    if (name === 'get_current_finance_profile') return json([{ id: fixtureId, email: user.email, first_name: 'Admin', last_name: 'User', is_admin: true }]);
+    if (name === 'list_platform_users') return json([
+      { id: fixtureId, email: user.email, is_suspended: false, deleted_at: null },
+      ...deleted ? [] : [{ id: otherId, email: 'member@example.test', is_suspended: suspended, deleted_at: null }],
+    ]);
+    if (name === 'list_platform_user_counts') return json([{ user_id: otherId, transaction_count: 17, category_count: 4 }]);
+    if (name === 'set_platform_user_suspension' || name === 'delete_platform_user') {
+      assert.equal(route.request().postDataJSON().p_user_id, otherId);
+      if (rejectWrite) return json({ message: 'Fixture rejected update' }, 403);
+      if (name === 'delete_platform_user') deleted = true;
+      else suspended = route.request().postDataJSON().p_suspended;
+      return json(null);
+    }
+    return route.fallback();
+  });
+  await page.goto(origin + '/transactions');
+  await signIn(page);
+  await waitForHeading(page, 'Users');
+  await page.getByRole('button', { name: 'Suspend', exact: true }).click();
+  await page.getByRole('alert').waitFor();
+  assert.equal(suspended, false);
+  rejectWrite = false;
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('button', { name: 'Suspend', exact: true }).click();
+  await page.getByRole('button', { name: 'Reactivate', exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: 'Reactivate', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Analysis', exact: true }).click();
+  await waitForHeading(page, 'Analysis');
+  assert.equal(await page.getByText('17', { exact: true }).count(), 2);
+  assert.ok(!rpcCalls.includes('get_finance_transaction_page'));
+  await page.getByRole('button', { name: 'Users', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByLabel('Email address', { exact: true }).fill('member@example.test');
+  await page.getByRole('button', { name: 'Delete user permanently' }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page.reload();
+  await waitForHeading(page, 'Users');
+  assert.equal(await page.getByText('member@example.test', { exact: true }).count(), 0);
+});
+
 test('production build opens protected routes, preserves history, clears sign-out, and serves static files', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const { page, rpcCalls, rpcPaths, policyViolations, failLedger, setSavingsSummaryMissing } = await newPage(browser);

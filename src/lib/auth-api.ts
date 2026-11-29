@@ -11,6 +11,7 @@ export type CurrentFinanceProfile = {
   email: string;
   firstName: string | null;
   lastName: string | null;
+  isAdmin?: boolean;
 };
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -79,6 +80,7 @@ export async function loadCurrentFinanceProfile(): Promise<CurrentFinanceProfile
     email: profile.email,
     firstName: profile.first_name?.trim() || null,
     lastName: profile.last_name?.trim() || null,
+    isAdmin: (row as { is_admin?: boolean }).is_admin === true,
   };
 }
 
