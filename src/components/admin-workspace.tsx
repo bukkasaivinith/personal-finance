@@ -11,7 +11,6 @@ type Counts = {
   transaction_count: number;
   category_count: number;
   last_login_at?: string | null;
-  last_active_at?: string | null;
 };
 
 const sessionDate = new Intl.DateTimeFormat('en-IN', {
@@ -105,7 +104,6 @@ export function AdminWorkspace({ userId }: { userId: string }) {
           <div className="admin-user-identity"><span className="admin-user-avatar" aria-hidden="true">{person.email.charAt(0).toUpperCase()}</span><div><strong>{person.email}</strong><p><span className={`admin-user-status ${person.is_suspended ? 'is-suspended' : ''}`}>{person.is_suspended ? 'Suspended' : 'Active'}</span>{person.id === userId && <span className="admin-self-label">Your administrator account</span>}</p>
             {view === 'analysis' && <dl className="admin-session-info">
               <div><dt>Last login</dt><dd><SessionTime value={usage?.last_login_at} /></dd></div>
-              <div><dt>Last activity</dt><dd><SessionTime value={usage?.last_active_at} /></dd></div>
             </dl>}
           </div></div>
           {view === 'analysis' ? <div className="admin-user-counts"><span>Transactions <strong>{Number(usage?.transaction_count ?? 0).toLocaleString()}</strong></span><span>Categories <strong>{Number(usage?.category_count ?? 0).toLocaleString()}</strong></span></div>

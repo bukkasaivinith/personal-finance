@@ -1040,13 +1040,12 @@ test('IPO accounting on the complete application migration history', async (t) =
   await asUser(admin,adminSession);
   const activity = (await db.query('SELECT * FROM public.list_platform_user_counts() WHERE user_id=$1',[secondUser])).rows[0];
   assert.ok(activity.last_login_at);
-  assert.ok(activity.last_active_at);
   assert.equal(Number(activity.transaction_count), Number(usage.transaction_count));
   const adminActivity = (await db.query('SELECT * FROM public.list_platform_user_counts() WHERE user_id=$1',[admin])).rows[0];
   await db.exec('RESET ROLE');
   const storedSession = (await db.query('SELECT session_started_at,last_activity_at FROM public.active_user_sessions WHERE user_id=$1',[admin])).rows[0];
   assert.deepEqual(adminActivity.last_login_at, storedSession.session_started_at);
-  assert.deepEqual(adminActivity.last_active_at, storedSession.last_activity_at);
+  assert.equal('last_active_at' in adminActivity, false);
   await asUser(admin,adminSession);
   await assert.rejects(db.query('SELECT public.set_platform_user_suspension($1,true)',[admin]), /own account/);
   await db.query('SELECT public.set_platform_user_suspension($1,true)',[secondUser]);

@@ -341,8 +341,8 @@ test('administrator manages users and views only transaction and category counts
       { id: fixtureId, email: user.email, is_suspended: false, deleted_at: null },
       ...deleted ? [] : [{ id: otherId, email: 'member@example.test', is_suspended: suspended, deleted_at: null }],
     ]);
-    if (name === 'list_platform_user_counts') return json([{ user_id: fixtureId, transaction_count: 0, category_count: 0, last_login_at: null, last_active_at: null }, { user_id: otherId, transaction_count: 17, category_count: 4,
-      last_login_at: '2026-11-29T10:00:00Z', last_active_at: '2026-11-29T11:00:00Z' }]);
+    if (name === 'list_platform_user_counts') return json([{ user_id: fixtureId, transaction_count: 0, category_count: 0, last_login_at: null }, { user_id: otherId, transaction_count: 17, category_count: 4,
+      last_login_at: '2026-11-29T10:00:00Z' }]);
     if (name === 'set_platform_user_suspension' || name === 'delete_platform_user') {
       assert.equal(route.request().postDataJSON().p_user_id, otherId);
       if (rejectWrite) return json({ message: 'Fixture rejected update' }, 403);
@@ -369,12 +369,12 @@ test('administrator manages users and views only transaction and category counts
   assert.equal(await page.getByText('17', { exact: true }).count(), 2);
   const member = page.locator('.admin-user-row').filter({ hasText: 'member@example.test' });
   assert.equal(await member.locator('time').nth(0).getAttribute('datetime'), '2026-11-29T10:00:00Z');
-  assert.equal(await member.locator('time').nth(1).getAttribute('datetime'), '2026-11-29T11:00:00Z');
+  assert.equal(await member.locator('time').count(), 1);
   assert.match(await member.locator('time').nth(0).textContent(), /3:30 pm IST$/i);
-  assert.match(await member.locator('time').nth(1).textContent(), /4:30 pm IST$/i);
+  assert.equal(await page.getByText('Last activity', { exact: true }).count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  assert.equal(await page.locator('.admin-user-row').filter({ hasText: user.email }).getByText('Not recorded', { exact: true }).count(), 2);
+  assert.equal(await page.locator('.admin-user-row').filter({ hasText: user.email }).getByText('Not recorded', { exact: true }).count(), 1);
   await page.setViewportSize({ width: 1280, height: 720 });
   assert.ok(!rpcCalls.includes('get_finance_transaction_page'));
   await page.getByRole('button', { name: 'Users', exact: true }).click();
