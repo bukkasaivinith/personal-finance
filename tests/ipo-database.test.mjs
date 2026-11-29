@@ -35,10 +35,11 @@ test('IPO accounting on the complete application migration history', async (t) =
  const privateWorkspacesMigration = '20261128120000_private_workspaces_per_user.sql';
  const linkedSavingsMigration = '20261129120000_link_savings_to_accounts.sql';
  const adminMigration = '20261129140000_restore_platform_admin.sql';
+ const adminActivityMigration = '20261129160000_platform_user_login_activity.sql';
  for (const name of (await readdir(directory)).filter(n => n.endsWith('.sql')).sort()) {
   if ([ownerMigration, disableIpoMigration, portfolioMigration, dematLotsMigration, editDematMigration, manageApplicationsMigration,
    allotmentDateMigration, savingsMigration, ipoResultsMigration, savingsHistoryMigration, ipoPresentValueMigration, ipoNotAllottedMigration,
-   financeReadsMigration, savingsEmojiMigration, standardTypesMigration, privateWorkspacesMigration, linkedSavingsMigration, adminMigration].includes(name)) continue; // Test each upgrade with existing data.
+   financeReadsMigration, savingsEmojiMigration, standardTypesMigration, privateWorkspacesMigration, linkedSavingsMigration, adminMigration, adminActivityMigration].includes(name)) continue; // Test each upgrade with existing data.
   try { await db.exec(await readFile(new URL(name, directory), 'utf8')); }
   catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
  }
@@ -1032,6 +1033,21 @@ test('IPO accounting on the complete application migration history', async (t) =
   const usage=(await db.query('SELECT * FROM public.list_platform_user_counts() WHERE user_id=$1',[secondUser])).rows[0];
   assert.deepEqual(Object.keys(usage),['user_id','transaction_count','category_count']);
   assert.ok(Number(usage.transaction_count)>0);
+  await db.exec('RESET ROLE');
+  await db.exec(await readFile(new URL(adminActivityMigration,directory),'utf8'));
+  await asUser(secondUser,secondSession);
+  await assert.rejects(db.query('SELECT * FROM public.list_platform_user_counts()'), /Administrator access/);
+  await asUser(admin,adminSession);
+  const activity = (await db.query('SELECT * FROM public.list_platform_user_counts() WHERE user_id=$1',[secondUser])).rows[0];
+  assert.ok(activity.last_login_at);
+  assert.ok(activity.last_active_at);
+  assert.equal(Number(activity.transaction_count), Number(usage.transaction_count));
+  const adminActivity = (await db.query('SELECT * FROM public.list_platform_user_counts() WHERE user_id=$1',[admin])).rows[0];
+  await db.exec('RESET ROLE');
+  const storedSession = (await db.query('SELECT session_started_at,last_activity_at FROM public.active_user_sessions WHERE user_id=$1',[admin])).rows[0];
+  assert.deepEqual(adminActivity.last_login_at, storedSession.session_started_at);
+  assert.deepEqual(adminActivity.last_active_at, storedSession.last_activity_at);
+  await asUser(admin,adminSession);
   await assert.rejects(db.query('SELECT public.set_platform_user_suspension($1,true)',[admin]), /own account/);
   await db.query('SELECT public.set_platform_user_suspension($1,true)',[secondUser]);
   await asUser(secondUser,secondSession);

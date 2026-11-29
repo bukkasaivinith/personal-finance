@@ -15,6 +15,10 @@
 .admin-user-status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .admin-user-status.is-suspended { color: #8e642d; background: #faf1e2; }
 .admin-self-label { color: var(--muted); font-size: 11px; }
+.admin-session-info { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 14px 0 0; }
+.admin-session-info > div { display: grid; gap: 4px; }
+.admin-session-info dt { color: var(--muted); font-size: 10px; }
+.admin-session-info dd { color: var(--ink); font-size: 11px; margin: 0; }
 .admin-user-counts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .admin-user-counts > span { display: grid; gap: 5px; min-width: 105px; color: var(--muted); font-size: 11px; text-align: right; }
 .admin-user-counts > span strong { color: var(--ink); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
