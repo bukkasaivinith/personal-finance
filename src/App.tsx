@@ -21,6 +21,7 @@ import { hasWorkspaceTransactions, loadFinanceData } from '@/lib/finance-api';
 import { downloadReport } from '@/lib/report-export';
 import {
   isUsable,
+  accountBalanceAsOf,
   monthlyFlows,
   netPosition,
   recentMonthKeys,
@@ -123,7 +124,13 @@ export default function App() {
   const usableAccounts = useMemo(() => accounts.filter(isUsable), [accounts]);
   const usableCategories = useMemo(() => categories.filter(isUsable), [categories]);
   const summary = useMemo(() => summarizeMonth(transactions, selectedMonth), [transactions, selectedMonth]);
-  const dashboardTotals = useMemo(() => analyzeTransactions(data.analyticsTransactions ?? transactions, emptyTransactionAnalysisFilters), [data.analyticsTransactions, transactions]);
+  const dashboardTotals = useMemo(() => {
+    const activity = data.analyticsTransactions ?? transactions;
+    return {
+      ...analyzeTransactions(activity, emptyTransactionAnalysisFilters),
+      accountBalance: accountBalanceAsOf(accounts, transactions, activity),
+    };
+  }, [data.analyticsTransactions, transactions, accounts]);
   const flows = useMemo(() => monthlyFlows(transactions, [...monthOptions].reverse()), [transactions]);
   const position = useMemo(() => netPosition(accounts, transactions), [accounts, transactions]);
   const sorted = useMemo(() => sortByDate(transactions), [transactions]);

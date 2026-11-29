@@ -26,6 +26,7 @@ import {
   formatMoney,
   formatTime,
   signedBalance,
+  accountBalanceAsOf,
   stateOf,
   transactionKindLabels,
   type Account,
@@ -232,7 +233,7 @@ export function DashboardView({
   accounts: Account[];
   transactions: Transaction[];
   summary: MonthSummary;
-  totals: { income: number; expense: number; balance: number; savingsBalance: number; savingsAccountCount: number };
+  totals: { income: number; expense: number; accountBalance: number; savingsBalance: number; savingsAccountCount: number };
   flows: MonthlyFlow[];
   userName?: string;
   onAddAccount?: () => void;
@@ -267,8 +268,8 @@ export function DashboardView({
       <div className="metrics-grid dashboard-metrics">
         <Metric
           label="Net position"
-          value={formatMoney(totals.balance)}
-          foot="All-time income minus expenses"
+          value={formatMoney(totals.accountBalance)}
+          foot="Total money in accounts"
           icon={<Wallet size={16} />}
         />
         <Metric
@@ -779,25 +780,8 @@ export function AnalyticsView({ transactions, accounts, accountTransactions }: {
   const options = useMemo(() => analyticsFilterOptions(periodTransactions, filters), [periodTransactions, filters]);
   const analytics = useMemo(() => analyzeTransactions(periodTransactions, { ...emptyTransactionAnalysisFilters, ...filters, from, to }),
     [periodTransactions, filters, from, to]);
-  const accountBalance = useMemo(() => {
-    const cutoff = range === 'all' ? null : to;
-    // Carry earlier movements forward to show the closing account balance.
-    const history = accountTransactions.filter((entry) => !cutoff || entry.date <= cutoff);
-    const savingsChanges = new Map<string, number>();
-    for (const entry of transactions) {
-      if (entry.kind !== 'savings' || !entry.toAccountId || entry.savingsActivity === 'opening'
-        || (cutoff && entry.date > cutoff)) continue;
-      const amount = Math.round(entry.amount * 100);
-      savingsChanges.set(entry.toAccountId, (savingsChanges.get(entry.toAccountId) ?? 0)
-        + (entry.savingsActivity === 'withdrawal' ? amount : -amount));
-    }
-    return accounts.reduce((total, account) => {
-      if (account.isLiability || account.ipoCustody || (filters.account && filters.account !== account.id)
-        || (cutoff && account.openingBalanceDate > cutoff)) return total;
-      const savingsChange = (savingsChanges.get(account.id) ?? 0) / 100;
-      return total + Math.round(signedBalance({ ...account, savingsChange }, history) * 100);
-    }, 0) / 100;
-  }, [accounts, accountTransactions, transactions, range, to, filters.account]);
+  const accountBalance = useMemo(() => accountBalanceAsOf(accounts, accountTransactions, transactions,
+    range === 'all' ? null : to, filters.account), [accounts, accountTransactions, transactions, range, to, filters.account]);
   const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 || 1);
   const months = Math.max(1, ((Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1) || 1);
   const previousRange = useMemo(() => {

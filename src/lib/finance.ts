@@ -302,6 +302,25 @@ export function signedBalance(account: Account, transactions: Transaction[]): nu
   return balance;
 }
 
+export function accountBalanceAsOf(accounts: Account[], transactions: Transaction[], activity: AnalyticsTransaction[], cutoff: string | null = null, accountId = '') {
+  // Carry earlier movements forward to show the closing account balance.
+  const history = transactions.filter((entry) => !cutoff || entry.date <= cutoff);
+  const savingsChanges = new Map<string, number>();
+  for (const entry of activity) {
+    if (entry.kind !== 'savings' || !entry.toAccountId || entry.savingsActivity === 'opening'
+      || (cutoff && entry.date > cutoff)) continue;
+    const amount = Math.round(entry.amount * 100);
+    savingsChanges.set(entry.toAccountId, (savingsChanges.get(entry.toAccountId) ?? 0)
+      + (entry.savingsActivity === 'withdrawal' ? amount : -amount));
+  }
+  return accounts.reduce((total, account) => {
+    if (account.isLiability || account.ipoCustody || (accountId && accountId !== account.id)
+      || (cutoff && account.openingBalanceDate > cutoff)) return total;
+    const savingsChange = (savingsChanges.get(account.id) ?? 0) / 100;
+    return total + Math.round(signedBalance({ ...account, savingsChange }, history) * 100);
+  }, 0) / 100;
+}
+
 export function netPosition(accounts: Account[], transactions: Transaction[]) {
   let assets = 0;
   let owed = 0;

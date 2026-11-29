@@ -729,7 +729,7 @@ test('Analytics charts investments and savings and appends statement rows on scr
   const dashboardMetric = (label) => page.locator('.metric-card').filter({ has: page.locator('.metric-top > span', { hasText: new RegExp('^' + label + '$') }) }).locator('.metric-value');
   assert.equal(await dashboardMetric('Income').textContent(), '₹2,000');
   assert.equal(await dashboardMetric('Expenses').textContent(), '₹1,520');
-  assert.equal(await dashboardMetric('Net position').textContent(), '₹480');
+  assert.equal(await dashboardMetric('Net position').textContent(), '₹0');
   assert.equal(await dashboardMetric('Total savings').textContent(), '₹660');
   const cashFlow = page.getByRole('region', { name: 'Cash flow', exact: true });
   const months = cashFlow.getByRole('button');
@@ -1203,6 +1203,9 @@ test('savings movements adjust selected accounts and appear in Analytics and Das
   const total = page.locator('.metric-card').filter({ hasText: 'Total savings' });
   await total.getByText('₹300', { exact: true }).waitFor();
   await total.getByText('1 savings account', { exact: true }).waitFor();
+  const dashboardPosition = page.locator('.metric-card').filter({ hasText: 'Net position' });
+  await dashboardPosition.getByText('₹1,000', { exact: true }).waitFor();
+  const allTimePosition = await dashboardPosition.locator('.metric-value').textContent();
   await openFinancePage(page, 'Analysis');
   await page.getByRole('button', { name: 'All time', exact: true }).click();
   await page.getByRole('heading', { name: 'Savings by account' }).waitFor();
@@ -1211,6 +1214,7 @@ test('savings movements adjust selected accounts and appear in Analytics and Das
   await page.getByRole('cell', { name: 'Holiday (Savings) → Wallet' }).waitFor();
   const position = page.locator('.metric-card').filter({ hasText: 'Net position' });
   await position.getByText('₹1,000', { exact: true }).waitFor();
+  assert.equal(await position.locator('.metric-value').textContent(), allTimePosition);
   assert.equal(await position.getByText(/owed/i).count(), 0);
   await page.getByRole('combobox', { name: 'Account', exact: true }).click();
   await page.getByRole('option', { name: 'Bank', exact: true }).click();
