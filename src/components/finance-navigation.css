@@ -1,0 +1,15 @@
+.primary-sections { display: grid; gap: 5px; }
+.primary-sections .nav-label { display: none; }
+.finance-section-heading { display: flex; align-items: center; gap: 3px; }
+.finance-section-heading > .side-link { flex: 1; min-width: 0; padding-right: 4px; gap: 9px; font-size: 12px; }
+.finance-section-heading svg { flex-shrink: 0; }
+.finance-expand-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 30px; height: 36px; border: 0; border-radius: 8px; color: var(--green); background: transparent; }
+.finance-expand-button:hover { background: var(--green-soft); }
+.finance-expand-button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.finance-expand-button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.finance-subnavigation { margin: 2px 0 10px 19px; border-left: 1px solid var(--line); padding-left: 9px; }
+.finance-subnavigation[hidden] { display: none; }
+.finance-subnavigation .side-link { padding: 9px 10px; font-size: 12px; }
+.sidebar:has(.primary-sections) { overflow-y: auto; gap: 24px; }
+.sidebar:has(.primary-sections) .sidebar-bottom { margin-top: auto; padding-top: 18px; }
+.mobile-nav a:first-child { max-width: 110px; text-align: center; }

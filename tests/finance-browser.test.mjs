@@ -257,6 +257,12 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
 }
 
 const waitForHeading = (page, name) => page.getByRole('heading', { name, exact: true }).first().waitFor();
+async function openFinancePage(page, name) {
+  const sidebar = page.locator('.sidebar');
+  const expand = sidebar.getByRole('button', { name: 'Expand Personal Financing', exact: true });
+  if (await expand.isVisible()) await expand.click();
+  await sidebar.getByRole('link', { name, exact: true }).click();
+}
 async function signIn(page, email = user.email, reopenPage = true) {
   const requestedUrl = page.url();
   await page.getByLabel('Email address', { exact: true }).fill(email);
@@ -276,13 +282,43 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
     await signIn(page, user.email, false);
     await waitForHeading(page, 'Dashboard');
     assert.equal(new URL(page.url()).pathname, '/');
-    await page.locator('.sidebar').getByRole('link', { name: 'Transactions', exact: true }).click();
+    const expand = page.getByRole('button', { name: 'Expand Personal Financing', exact: true });
+    assert.equal(await expand.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('#finance-navigation').isVisible(), false);
+    await expand.click();
+    assert.deepEqual(await page.locator('#finance-navigation a').allTextContents(),
+      ['Dashboard', 'Transactions', 'Analysis', 'Accounts', 'Savings', 'Savings goals', 'Categories', 'Recurring']);
+    await openFinancePage(page, 'Transactions');
     await waitForHeading(page, 'Transactions');
     await page.reload();
     await waitForHeading(page, 'Transactions');
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await waitForHeading(page, 'Welcome back');
   }
+});
+
+test('Personal Financing stays collapsed until expanded and groups the same pages on mobile', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page } = await newPage(browser);
+  await page.goto(origin + '/transactions');
+  await signIn(page);
+  await waitForHeading(page, 'Transactions');
+  const sidebar = page.locator('.sidebar');
+  assert.deepEqual((await sidebar.getByRole('link').allTextContents()).map((label) => label.trim()), ['Personal Financing', 'Investments', 'Athlete Hub', 'Settings']);
+  await sidebar.getByRole('link', { name: 'Personal Financing', exact: true }).click();
+  await waitForHeading(page, 'Dashboard');
+  assert.equal(await page.locator('#finance-navigation').isVisible(), false);
+  await openFinancePage(page, 'Analysis');
+  await waitForHeading(page, 'Analysis');
+  await sidebar.getByRole('button', { name: 'Collapse Personal Financing', exact: true }).click();
+  assert.equal(await page.locator('#finance-navigation').isVisible(), false);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await page.locator('.mobile-nav a').allTextContents(), ['Personal Financing', 'Investments', 'Athlete Hub']);
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  await openFinancePage(page, 'Accounts');
+  await waitForHeading(page, 'Accounts');
+  assert.equal(await sidebar.isVisible(), false);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
 test('administrator manages users and views only transaction and category counts', { timeout: 120000 }, async (t) => {
@@ -354,15 +390,15 @@ test('production build opens protected routes, preserves history, clears sign-ou
   assert.ok(!rpcPaths.some(([name, path]) => name === 'get_finance_savings_summary' && path === '/transactions'));
   assert.equal(await page.locator('draft').count(), 0);
 
-  await page.locator('.sidebar').getByRole('link', { name: 'Analytics', exact: true }).click();
-  await waitForHeading(page, 'Analytics');
+  await openFinancePage(page, 'Analysis');
+  await waitForHeading(page, 'Analysis');
   assert.equal(new URL(page.url()).pathname, '/analytics');
   await page.reload();
-  await waitForHeading(page, 'Analytics');
+  await waitForHeading(page, 'Analysis');
   await page.goBack();
   await waitForHeading(page, 'Transactions');
   await page.goForward();
-  await waitForHeading(page, 'Analytics');
+  await waitForHeading(page, 'Analysis');
 
   rpcCalls.length = 0;
   await page.goto(origin + '/investments/ipo/demats');
@@ -664,7 +700,7 @@ test('Analytics charts investments and savings and appends statement rows on scr
   assert.equal(await shownRows.count(), 25);
   assert.equal(rpcCalls.filter((name) => name === 'get_finance_transaction_page').length, readCount);
 
-  await page.locator('.sidebar').getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await openFinancePage(page, 'Dashboard');
   await waitForHeading(page, 'Dashboard');
   assert.equal(new URL(page.url()).pathname, '/');
   const cashFlow = page.getByRole('region', { name: 'Cash flow', exact: true });
@@ -1131,14 +1167,14 @@ test('savings movements adjust selected accounts and appear in Analytics and Das
   await page.getByText(/From Bank/).waitFor();
   await page.getByText(/To Wallet/).waitFor();
 
-  await page.locator('.sidebar').getByRole('link', { name: 'Accounts', exact: true }).click();
+  await openFinancePage(page, 'Accounts');
   await page.locator('.account-row').filter({ hasText: 'Bank' }).getByText('₹750', { exact: true }).waitFor();
   await page.locator('.account-row').filter({ hasText: 'Wallet' }).getByText('₹250', { exact: true }).waitFor();
-  await page.locator('.sidebar').getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await openFinancePage(page, 'Dashboard');
   const total = page.locator('.metric-card').filter({ hasText: 'Total savings' });
   await total.getByText('₹300', { exact: true }).waitFor();
   await total.getByText('1 savings account', { exact: true }).waitFor();
-  await page.locator('.sidebar').getByRole('link', { name: 'Analytics', exact: true }).click();
+  await openFinancePage(page, 'Analysis');
   await page.getByRole('button', { name: 'All time', exact: true }).click();
   await page.getByRole('heading', { name: 'Savings by account' }).waitFor();
   await page.getByRole('button', { name: /Holiday \(Savings\).*₹300/ }).waitFor();

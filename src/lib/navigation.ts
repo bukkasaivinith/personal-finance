@@ -49,15 +49,15 @@ const todayLabel = new Intl.DateTimeFormat('en-IN', {
 export const workspaceNavigation: NavItem[] = [
   { id: 'overview', label: 'Dashboard', icon: Home },
   { id: 'transactions', label: 'Transactions', icon: ArrowLeftRight },
+  { id: 'analytics', label: 'Analysis', icon: BarChart3 },
   { id: 'accounts', label: 'Accounts', icon: Wallet },
   { id: 'savings', label: 'Savings', icon: PiggyBank },
-  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'goals', label: 'Savings goals', icon: Target },
+  { id: 'setup', label: 'Categories', icon: Tags },
+  { id: 'recurring', label: 'Recurring', icon: CalendarDays },
 ];
 
 export const manageNavigation: NavItem[] = [
-  { id: 'setup', label: 'Categories', icon: Tags },
-  { id: 'recurring', label: 'Recurring', icon: CalendarDays },
   { id: 'investments', label: 'Investments', icon: ChartNoAxesCombined },
   { id: 'athlete', label: 'Athlete Hub', icon: Activity },
 ];
@@ -67,7 +67,7 @@ export const pageCopy: Record<View, { title: string; eyebrow: string }> = {
   transactions: { title: 'Transactions', eyebrow: 'Income, expenses and transfers' },
   accounts: { title: 'Accounts', eyebrow: 'Balances across your money' },
   savings: { title: 'Savings', eyebrow: 'Set-aside money' },
-  analytics: { title: 'Analytics', eyebrow: 'Insights for the selected month' },
+  analytics: { title: 'Analysis', eyebrow: 'Insights for the selected month' },
   goals: { title: 'Savings goals', eyebrow: 'Track what you are saving toward' },
   recurring: { title: 'Recurring', eyebrow: 'Repeating income and bills' },
   investments: { title: 'Investments', eyebrow: 'Capital, returns and reinvestment' },

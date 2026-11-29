@@ -846,9 +846,9 @@ export function AnalyticsView({ transactions }: { transactions: AnalyticsTransac
   };
 
   return <>
-    <SectionHeading title="Analytics" description="See cash flow and recorded activity in your selected period." />
+    <SectionHeading title="Analysis" description="See cash flow and recorded activity in your selected period." />
     <div className="analytics-controls surface-card">
-      <div className="analytics-tabs" aria-label="Analytics period">
+      <div className="analytics-tabs" aria-label="Analysis period">
         {(Object.keys(analyticsPeriods) as AnalyticsRange[]).map((option) => (
           <button key={option} type="button" className={range === option ? 'active' : ''} aria-pressed={range === option} onClick={() => setRange(option)}>{analyticsPeriods[option]}</button>
         ))}

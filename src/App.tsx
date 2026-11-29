@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useMatches, useNavigate } from 'react-router';
-import { IndianRupee, LogOut, Menu, MoreHorizontal, Plus, Settings, X } from 'lucide-react';
+import { ChevronDown, IndianRupee, LogOut, Menu, MoreHorizontal, Plus, Settings, Wallet, X } from 'lucide-react';
+import '@/components/finance-navigation.css';
 import { signOut } from '@/lib/auth-api';
 import { AddAccountModal, AddTransactionModal, EditAccountModal } from '@/components/finance-forms';
 import { AccountsView, AnalyticsView, DashboardView, TransactionsView } from '@/components/finance-views';
@@ -106,6 +107,9 @@ export default function App() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [financeExpanded, setFinanceExpanded] = useState(false);
+  const primaryView = workspaceNavigation.some((item) => item.id === activeView) ? 'overview'
+    : isIpoApplicationPage || isIpoDemats ? 'investments' : activeView === 'athlete-activity' ? 'athlete' : activeView;
   const [toast, setToast] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<'all' | TransactionKind>('all');
@@ -392,8 +396,16 @@ export default function App() {
           <button className="sidebar-close" type="button" aria-label="Close menu" onClick={() => setMobileMenuOpen(false)}>
             <X size={18} />
           </button>
-          <NavigationGroup label="Workspace" items={workspaceNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
-          <NavigationGroup label="Manage" items={manageNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
+          <div className="primary-sections">
+            <div className="finance-section-heading">
+              <Link className={`side-link ${workspaceNavigation.some((item) => item.id === activeView) ? 'active' : ''}`} to={viewPaths.overview} onClick={() => setMobileMenuOpen(false)}><Wallet size={17} />Personal Financing</Link>
+              <button className="finance-expand-button" type="button" aria-label={financeExpanded ? 'Collapse Personal Financing' : 'Expand Personal Financing'} aria-expanded={financeExpanded} aria-controls="finance-navigation" onClick={() => setFinanceExpanded((current) => !current)}><ChevronDown size={16} /></button>
+            </div>
+            <div id="finance-navigation" className="finance-subnavigation" hidden={!financeExpanded}>
+              <NavigationGroup label="Personal Financing pages" items={workspaceNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
+            </div>
+            <NavigationGroup label="Main sections" items={manageNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
+          </div>
         </div>
         <div className="sidebar-bottom">
           <Link className={`side-link ${activeView === 'settings' ? 'active' : ''}`} to={viewPaths.settings} aria-current={activeView === 'settings' ? 'page' : undefined} onClick={() => setMobileMenuOpen(false)}>
@@ -452,8 +464,8 @@ export default function App() {
       </main>
 
       <nav className="mobile-nav" aria-label="Primary">
-        {[workspaceNavigation[0], workspaceNavigation[1], workspaceNavigation[2], workspaceNavigation[4]].map((item) => (
-          <Link key={item.id} to={viewPaths[item.id]} className={activeView === item.id ? 'active' : ''}
+        {[{ id: 'overview' as const, label: 'Personal Financing', icon: Wallet }, ...manageNavigation].map((item) => (
+          <Link key={item.id} to={viewPaths[item.id]} className={primaryView === item.id ? 'active' : ''}
             aria-current={activeView === item.id ? 'page' : undefined} onClick={() => setMobileMenuOpen(false)}
           >
             <item.icon size={18} />
