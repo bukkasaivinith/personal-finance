@@ -186,6 +186,8 @@ type SavingsMovementRow = {
   amount: number;
   note: string;
   recorded_at: string;
+  finance_account_id: string | null;
+  finance_account_name: string | null;
   savings_entries: { name: string };
 };
 
@@ -198,7 +200,7 @@ async function loadAnalyticsSavingsActivity(ownerId: string, signal?: AbortSigna
     readRows(true, supabase.from('savings_entries').select('id, name, amount, saved_on', { count: 'exact' })
       .eq('user_id', ownerId).order('id'), signal) as Promise<SavingsOpeningRow[]>,
     readRows(true, supabase.from('savings_movements')
-      .select('id, savings_entry_id, direction, amount, note, recorded_at, savings_entries!inner(name)', { count: 'exact' })
+      .select('id, savings_entry_id, direction, amount, note, recorded_at, finance_account_id, finance_account_name, savings_entries!inner(name)', { count: 'exact' })
       .eq('user_id', ownerId).order('id'), signal) as Promise<SavingsMovementRow[]>,
   ]);
 
@@ -219,8 +221,12 @@ async function loadAnalyticsSavingsActivity(ownerId: string, signal?: AbortSigna
     ...openings.map((opening) => entry(opening.id, opening, 'opening', opening.amount, opening.saved_on, null)),
     ...movements.map((movement) => {
       const recorded = new Date(movement.recorded_at);
-      return entry(movement.id, { id: movement.savings_entry_id, name: movement.savings_entries.name }, movement.direction,
-        movement.amount, savingsActivityDate.format(recorded), savingsActivityTime.format(recorded), movement.note);
+      return {
+        ...entry(movement.id, { id: movement.savings_entry_id, name: movement.savings_entries.name }, movement.direction,
+          movement.amount, savingsActivityDate.format(recorded), savingsActivityTime.format(recorded), movement.note),
+        toAccountId: movement.finance_account_id ?? null,
+        toAccountName: movement.finance_account_name ?? null,
+      };
     }),
   ];
 }
@@ -237,6 +243,28 @@ async function loadLegacyIpoLinks(workspaceOwnerId: string, signal?: AbortSignal
   if (error?.code === 'PGRST202') return {};
   if (error) failWith(error);
   return (data ?? {}) as LegacyIpoLinks;
+}
+
+export async function loadSavingsFundingAccounts(ownerId: string): Promise<Pick<Account, 'id' | 'name'>[]> {
+  const [accounts, ipo] = await Promise.all([
+    readRows(true, supabase.from('accounts').select('id, name', { count: 'exact' })
+      .eq('user_id', ownerId).eq('is_active', true).is('deleted_at', null).order('name').order('id')) as Promise<Pick<Account, 'id' | 'name'>[]>,
+    loadLegacyIpoLinks(ownerId),
+  ]);
+  const custodyIds = new Set(ipo.accounts?.filter((account) => account.custody).map(({ id }) => id));
+  return accounts.filter(({ id }) => !custodyIds.has(id));
+}
+
+async function loadFinanceSavingsSummary(signal?: AbortSignal) {
+  const request = supabase.rpc('get_finance_savings_summary');
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
+  if (error) failWith(error);
+  const summary = data as { balance: number; account_count: number; account_changes: Record<string, number> } | null;
+  return {
+    balance: Number(summary?.balance ?? 0),
+    accountCount: Number(summary?.account_count ?? 0),
+    accountChanges: summary?.account_changes ?? {},
+  };
 }
 
 export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceScope, signal?: AbortSignal, lookup?: Pick<ActivityEvent, 'entityTable' | 'entityId'>): Promise<FinanceData> {
@@ -268,7 +296,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
   }
   if (investmentTypeId) investmentTypesQuery.eq('id', investmentTypeId);
   const [typeResult, categoryResult, linkResult, accountResult, transactionRows, budgetResult, recurringResult, investmentResult,
-    investmentTypeResult, withdrawalResult, ipoLinks, transactionUsage, savingsActivity] = await Promise.all([
+    investmentTypeResult, withdrawalResult, ipoLinks, transactionUsage, savingsActivity, savingsSummary] = await Promise.all([
     readRows(true, typeQuery, signal),
     readRows(true, supabase.from('categories').select('id, name, emoji, parent_id, is_active, deleted_at', { count: 'exact' })
       .eq('user_id', workspaceOwnerId).order('created_at').order('id'), signal),
@@ -287,6 +315,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
     loadLegacyIpoLinks(workspaceOwnerId, signal),
     scope === 'setup' ? loadTransactionUsage(workspaceOwnerId, signal) : undefined,
     scope === 'analytics' ? loadAnalyticsSavingsActivity(workspaceOwnerId, signal) : undefined,
+    scope === 'ledger' ? loadFinanceSavingsSummary(signal) : undefined,
   ]);
 
   const typeRows = typeResult as TransactionTypeRow[];
@@ -328,6 +357,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
     openingBalance: Number(row.opening_balance),
     openingBalanceDate: row.opening_balance_date,
     isLiability: row.is_liability,
+    savingsChange: Number(savingsSummary?.accountChanges[row.id] ?? 0),
     ...statusOf(row),
   }));
 
@@ -434,7 +464,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
     .map((row) => ({ id: row.id, name: row.name }));
 
   const analyticsTransactions = savingsActivity && [...transactions, ...savingsActivity];
-  return { standardTypes, categories, accounts, transactions, budgets, recurringEntries, investments, investmentTypes, transactionUsage, analyticsTransactions };
+  return { standardTypes, categories, accounts, transactions, budgets, recurringEntries, investments, investmentTypes, transactionUsage, analyticsTransactions, savingsSummary };
 }
 
 export async function insertCategory(input: {

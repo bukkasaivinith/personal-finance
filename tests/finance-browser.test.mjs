@@ -86,6 +86,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
   let rejectSavingsWrite = false;
   const ledger = [...transactions];
   const savings = new Map(savingsActivity.openings.map((entry) => [entry.id, entry]));
+  const savingsMovements = [...savingsActivity.movements];
   await page.addInitScript(() => {
     window.__financePolicyViolations = [];
     window.addEventListener('securitypolicyviolation', (event) => window.__financePolicyViolations.push(event.effectiveDirective));
@@ -154,10 +155,12 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
       const id = url.searchParams.get('id')?.slice(3);
       return json(id ? savings.get(id) : [...savings.values()]);
     }
-    if (url.pathname === '/rest/v1/savings_movements' && url.searchParams.has('user_id')) {
+    if (url.pathname === '/rest/v1/savings_movements') {
+      const id = url.searchParams.get('savings_entry_id')?.slice(3);
+      if (id) return savingsPage(savingsMovements.filter((entry) => entry.savings_entry_id === id));
       assert.equal(url.searchParams.get('user_id'), 'eq.' + fixtureId);
       assert.ok(url.searchParams.get('select').includes('savings_entries!inner(name)'));
-      return savingsPage(savingsActivity.movements);
+      return savingsPage(savingsMovements);
     }
     if (url.pathname.includes('/rest/v1/rpc/')) {
       const name = url.pathname.split('/').pop();
@@ -177,6 +180,28 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
           && (!input.p_scheduled_only || row.transaction_source === 'scheduled')));
       }
       if (name === 'get_finance_transaction_usage') return json({ types: { [fixtureId]: 1 }, categories: {} });
+      if (name === 'get_finance_savings_summary') {
+        const accountChanges = {};
+        for (const entry of savingsMovements) {
+          if (!entry.finance_account_id) continue;
+          accountChanges[entry.finance_account_id] = (accountChanges[entry.finance_account_id] ?? 0)
+            + (entry.direction === 'deposit' ? -entry.amount : entry.amount);
+        }
+        const balance = [...savings.values()].reduce((sum, entry) => sum + (entry.balance ?? entry.amount), 0);
+        return json({ balance, account_count: savings.size, account_changes: accountChanges });
+      }
+      if (name === 'record_savings_movement') {
+        if (rejectSavingsWrite) return json({ code: '42501', message: 'Fixture rejected the change' }, 403);
+        const input = request.postDataJSON();
+        const account = savings.get(input.p_savings_entry_id);
+        const funding = finance.accounts.find(({ id }) => id === input.p_finance_account_id);
+        const movement = { id: input.p_request_id, savings_entry_id: account.id, direction: input.p_direction,
+          amount: input.p_amount, note: input.p_note, recorded_at: new Date().toISOString(),
+          finance_account_id: funding.id, finance_account_name: funding.name, savings_entries: { name: account.name } };
+        account.balance += movement.direction === 'deposit' ? movement.amount : -movement.amount;
+        savingsMovements.push(movement);
+        return json({ account, movement });
+      }
       if (name === 'get_ipo_portfolio') return json({ applications: [], demat_accounts: [], allotment_date_supported: true });
       if (name === 'ipo_finance_links') return json({ accounts: [], investments: [] });
       if (athlete) {
@@ -986,6 +1011,59 @@ test('a password recovery link only resets its account with another signed-in ta
   await waitForHeading(recoveryTab, 'Welcome back');
   await page.getByText(transaction.name, { exact: true }).first().waitFor({ timeout: 5000 });
   assert.equal(await page.getByRole('heading', { name: 'Choose a new password' }).count(), 0);
+});
+
+test('savings movements adjust selected accounts and appear in Analytics and Dashboard', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const funding = [
+    { id: 'bank', name: 'Bank', opening_balance: 1000 },
+    { id: 'wallet', name: 'Wallet', opening_balance: 200 },
+  ].map((account) => ({ ...account, opening_balance_date: '2026-01-01', is_liability: false, is_active: true, deleted_at: null }));
+  const savings = { id: 'holiday', name: 'Holiday', amount: 100, balance: 100, saved_on: '2026-11-01',
+    storage_type: 'cash', storage_details: '', last_activity_at: '2026-11-01T00:00:00Z' };
+  const { page, setSavingsWriteRejected } = await newPage(browser, [], { openings: [savings], movements: [] },
+    undefined, { accounts: funding, types: [], categories: [], links: [], recurring: [] });
+  await page.goto(origin + '/savings');
+  await signIn(page);
+  const openSavings = () => page.getByRole('button', { name: /Holiday/ }).filter({ has: page.locator('.account-icon') }).click();
+  await openSavings();
+  await page.getByRole('button', { name: 'Add savings', exact: true }).click();
+  const deposit = page.getByRole('dialog', { name: 'Add savings' });
+  await deposit.getByLabel('Amount (₹)').fill('250');
+  await deposit.getByRole('combobox', { name: 'From account' }).click();
+  await page.getByRole('option', { name: 'Bank', exact: true }).click();
+  setSavingsWriteRejected(true);
+  await deposit.getByRole('button', { name: 'Record savings' }).click();
+  await deposit.getByRole('alert').waitFor();
+  assert.equal(await page.getByText('₹350 balance', { exact: true }).count(), 0);
+  setSavingsWriteRejected(false);
+  await deposit.getByRole('button', { name: 'Record savings' }).click();
+  await page.getByText('₹350 balance', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Withdraw savings', exact: true }).click();
+  const withdrawal = page.getByRole('dialog', { name: 'Withdraw savings' });
+  await withdrawal.getByLabel('Amount (₹)').fill('50');
+  await withdrawal.getByRole('combobox', { name: 'To account' }).click();
+  await page.getByRole('option', { name: 'Wallet', exact: true }).click();
+  await withdrawal.getByRole('button', { name: 'Record withdrawal' }).click();
+  await page.getByText('₹300 balance', { exact: true }).waitFor();
+  await page.reload();
+  await openSavings();
+  await page.getByText(/From Bank/).waitFor();
+  await page.getByText(/To Wallet/).waitFor();
+
+  await page.locator('.sidebar').getByRole('link', { name: 'Accounts', exact: true }).click();
+  await page.locator('.account-row').filter({ hasText: 'Bank' }).getByText('₹750', { exact: true }).waitFor();
+  await page.locator('.account-row').filter({ hasText: 'Wallet' }).getByText('₹250', { exact: true }).waitFor();
+  await page.locator('.sidebar').getByRole('link', { name: 'Dashboard', exact: true }).click();
+  const total = page.locator('.metric-card').filter({ hasText: 'Total savings' });
+  await total.getByText('₹300', { exact: true }).waitFor();
+  await total.getByText('1 savings account', { exact: true }).waitFor();
+  await page.locator('.sidebar').getByRole('link', { name: 'Analytics', exact: true }).click();
+  await page.getByRole('button', { name: 'All time', exact: true }).click();
+  await page.getByRole('heading', { name: 'Savings by account' }).waitFor();
+  await page.getByRole('button', { name: /Holiday \(Savings\).*₹300/ }).waitFor();
+  await page.getByRole('cell', { name: 'Bank → Holiday (Savings)' }).waitFor();
+  await page.getByRole('cell', { name: 'Holiday (Savings) → Wallet' }).waitFor();
 });
 
 test('a savings account emoji can be added, changed, and removed across reloads', { timeout: 120000 }, async (t) => {

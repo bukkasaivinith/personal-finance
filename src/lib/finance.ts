@@ -21,6 +21,7 @@ export type CategoryOption = ItemStatus & {
 
 export type Account = ItemStatus & {
   ipoCustody?: string | null;
+  savingsChange?: number;
   id: string;
   name: string;
   description: string;
@@ -178,6 +179,7 @@ export type TransactionUsage = { categories: Record<string, number> };
 export type FinanceData = {
   transactionUsage?: TransactionUsage;
   analyticsTransactions?: AnalyticsTransaction[];
+  savingsSummary?: { balance: number; accountCount: number };
   standardTypes: StandardTransactionType[];
   categories: CategoryOption[];
   accounts: Account[];
@@ -279,7 +281,7 @@ export function isUsable(item: ItemStatus & { ipoCustody?: string | null }): boo
 }
 
 export function signedBalance(account: Account, transactions: Transaction[]): number {
-  let balance = account.isLiability ? -account.openingBalance : account.openingBalance;
+  let balance = (account.isLiability ? -account.openingBalance : account.openingBalance) + (account.savingsChange ?? 0);
   for (const transaction of transactions) {
     if (transaction.date < account.openingBalanceDate) continue;
     if (transaction.kind === 'income' && transaction.accountId === account.id) {

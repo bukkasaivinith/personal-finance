@@ -224,6 +224,7 @@ export function DashboardView({
   summary,
   flows,
   position,
+  savingsSummary,
   monthLabel,
   userName,
   onAddAccount,
@@ -235,6 +236,7 @@ export function DashboardView({
   summary: MonthSummary;
   flows: MonthlyFlow[];
   position: { assets: number; owed: number; net: number };
+  savingsSummary?: { balance: number; accountCount: number };
   monthLabel: string;
   userName?: string;
   onAddAccount?: () => void;
@@ -266,7 +268,7 @@ export function DashboardView({
         />
       ) : null}
 
-      <div className="metrics-grid">
+      <div className="metrics-grid dashboard-metrics">
         <Metric
           label="Net position"
           value={formatMoney(position.net)}
@@ -289,6 +291,12 @@ export function DashboardView({
           label="Left after expenses"
           value={formatMoney(summary.net)}
           foot={summary.savingsRate === null ? 'Add income to see your savings rate' : `${summary.savingsRate}% of income kept`}
+          icon={<PiggyBank size={16} />}
+        />
+        <Metric
+          label="Total savings"
+          value={savingsSummary ? formatMoney(savingsSummary.balance) : '—'}
+          foot={savingsSummary ? `${savingsSummary.accountCount} savings ${savingsSummary.accountCount === 1 ? 'account' : 'accounts'}` : 'Loading savings…'}
           icon={<PiggyBank size={16} />}
         />
       </div>
@@ -701,6 +709,9 @@ function rangeForPreset(range: Exclude<AnalyticsRange, 'custom' | 'all'>) {
 }
 
 function statementAccount(transaction: AnalyticsTransaction): string {
+  if (transaction.kind === 'savings' && transaction.savingsActivity === 'deposit' && transaction.toAccountName) {
+    return transaction.toAccountName + ' → ' + transaction.accountName;
+  }
   return transaction.toAccountName ? transaction.accountName + ' → ' + transaction.toAccountName : transaction.accountName;
 }
 
@@ -787,12 +798,17 @@ export function AnalyticsView({ transactions }: { transactions: AnalyticsTransac
     const categories = new Map<string, { name: string; amount: number }>();
     const types = new Map<string, { name: string; amount: number }>();
     const accounts = new Map<string, { name: string; amount: number }>();
+    const savings = new Map<string, { name: string; amount: number }>();
     let largestExpense: AnalyticsTransaction | undefined;
     let largestIncome: AnalyticsTransaction | undefined;
     const add = (groups: typeof categories, key: string, name: string, paise: number) => groups.set(key, { name, amount: (groups.get(key)?.amount ?? 0) + paise });
     for (const transaction of analytics.matches) {
       const paise = Math.round(transaction.amount * 100);
-      if (transaction.kind !== 'savings') add(types, transaction.kind, transactionKindLabels[transaction.kind], paise);
+      if (transaction.kind === 'savings') {
+        add(savings, transaction.accountId, transaction.accountName, transaction.savingsActivity === 'withdrawal' ? -paise : paise);
+        continue;
+      }
+      add(types, transaction.kind, transactionKindLabels[transaction.kind], paise);
       if (transaction.kind !== 'income' && transaction.kind !== 'expense') continue;
       if (transaction.kind === 'expense') {
         if (!largestExpense || transaction.amount > largestExpense.amount) largestExpense = transaction;
@@ -800,7 +816,7 @@ export function AnalyticsView({ transactions }: { transactions: AnalyticsTransac
       } else if (!largestIncome || transaction.amount > largestIncome.amount) largestIncome = transaction;
       add(accounts, transaction.accountId, transaction.accountName, transaction.kind === 'income' ? paise : -paise);
     }
-    return { categories, types, accounts, largestExpense, largestIncome };
+    return { categories, types, accounts, savings, largestExpense, largestIncome };
   }, [analytics.matches]);
   const statement = useMemo(() => [...analytics.matches].sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? '')), [analytics.matches]);
   const savingsRate = analytics.income ? Math.round((analytics.balance / analytics.income) * 100) : null;
@@ -867,11 +883,16 @@ export function AnalyticsView({ transactions }: { transactions: AnalyticsTransac
       </p> : null}
       <AnalyticsTrend transactions={analytics.matches} from={from} to={to} days={days} months={months} />
       <div className="content-grid analytics-grid">
-        {([['Expenses by category', 'category', rollups.categories], ['Transactions by type', 'kind', rollups.types], ['Net cash flow by account', 'account', rollups.accounts]] as const).map(([title, key, groups]) =>
-          <section className="surface-card" key={key}><h3>{title}</h3>
+        {([
+          ['Expenses by category', 'category', rollups.categories, 'No matching expenses.'],
+          ['Transactions by type', 'kind', rollups.types, 'No matching transactions.'],
+          ['Net cash flow by account', 'account', rollups.accounts, 'No matching income or expenses.'],
+          ['Savings by account', 'account', rollups.savings, 'No savings activity in this view.'],
+        ] as const).map(([title, key, groups, empty]) =>
+          <section className="surface-card" key={title}><h3>{title}</h3>
             {[...groups].sort((a, b) => Math.abs(b[1].amount) - Math.abs(a[1].amount)).map(([id, entry]) =>
               <button className="text-button finance-drilldown" key={id} type="button" aria-pressed={filters[key] === id} onClick={() => setFilters({ ...filters, [key]: filters[key] === id ? '' : id })}><span>{entry.name}</span><strong>{formatMoney(entry.amount / 100)}</strong></button>)}
-            {!groups.size ? <p className="card-note">{key === 'kind' ? 'No matching transactions.' : 'No matching income or expenses.'}</p> : null}
+            {!groups.size ? <p className="card-note">{empty}</p> : null}
           </section>)}
       </div>
       <section className="surface-card">

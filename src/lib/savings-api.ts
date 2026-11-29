@@ -22,10 +22,12 @@ export type SavingsMovement = {
   amount: number;
   note: string;
   recorded_at: string;
+  finance_account_id: string | null;
+  finance_account_name: string | null;
 };
 
 const accountFields = 'id, name, emoji, amount, saved_on, storage_type, storage_details, location_id, balance, last_activity_at';
-const movementFields = 'id, direction, amount, note, recorded_at';
+const movementFields = 'id, direction, amount, note, recorded_at, finance_account_id, finance_account_name';
 
 function savingsError(error: { message: string; code?: string }): never {
   if (error.code === '23505') throw new Error('That savings location already exists.');
@@ -97,9 +99,10 @@ export async function loadSavingsMovements(entryId: string): Promise<SavingsMove
   }
 }
 
-export async function recordSavingsMovement(entryId: string, requestId: string, direction: SavingsMovementDirection, amount: number, note: string) {
+export async function recordSavingsMovement(entryId: string, requestId: string, direction: SavingsMovementDirection, amount: number, note: string, financeAccountId: string | null) {
   const { data, error } = await supabase.rpc('record_savings_movement', {
     p_savings_entry_id: entryId, p_request_id: requestId, p_direction: direction, p_amount: amount, p_note: note,
+    p_finance_account_id: financeAccountId,
   });
   if (error) savingsError(error);
   const { account, movement } = data as { account: SavingsEntry; movement: SavingsMovement };

@@ -33,10 +33,11 @@ test('IPO accounting on the complete application migration history', async (t) =
  const savingsEmojiMigration = '20261126120000_savings_account_emojis.sql';
  const standardTypesMigration = '20261127150000_standard_transaction_types.sql';
  const privateWorkspacesMigration = '20261128120000_private_workspaces_per_user.sql';
+ const linkedSavingsMigration = '20261129120000_link_savings_to_accounts.sql';
  for (const name of (await readdir(directory)).filter(n => n.endsWith('.sql')).sort()) {
   if ([ownerMigration, disableIpoMigration, portfolioMigration, dematLotsMigration, editDematMigration, manageApplicationsMigration,
    allotmentDateMigration, savingsMigration, ipoResultsMigration, savingsHistoryMigration, ipoPresentValueMigration, ipoNotAllottedMigration,
-   financeReadsMigration, savingsEmojiMigration, standardTypesMigration, privateWorkspacesMigration].includes(name)) continue; // Test each upgrade with existing data.
+   financeReadsMigration, savingsEmojiMigration, standardTypesMigration, privateWorkspacesMigration, linkedSavingsMigration].includes(name)) continue; // Test each upgrade with existing data.
   try { await db.exec(await readFile(new URL(name, directory), 'utf8')); }
   catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
  }
@@ -959,6 +960,39 @@ test('IPO accounting on the complete application migration history', async (t) =
   await db.exec('RESET ROLE');
   await db.query('UPDATE public.profiles SET is_suspended=false WHERE id=$1', [secondUser]);
   await asUser(owner, session);
+ });
+ await t.test('linked savings update both balances once and keep accounts private', async () => {
+  await db.exec('RESET ROLE');
+  await db.exec(await readFile(new URL(linkedSavingsMigration, directory), 'utf8'));
+  await asUser(secondUser, secondSession);
+  const foreignBank = await scalar("SELECT id FROM public.accounts WHERE name='Private bank'");
+  const otherSummary = await scalar('SELECT public.get_finance_savings_summary()');
+  await asUser(owner, session);
+  const readSummary = () => scalar('SELECT public.get_finance_savings_summary()');
+  const baseline = await readSummary();
+  assert.deepEqual(baseline.account_changes, {});
+  const savings = await scalar("INSERT INTO public.savings_entries(name,amount,saved_on,storage_type) VALUES('Linked savings',100,CURRENT_DATE,'cash') RETURNING id");
+  const receivingAccount = await scalar("INSERT INTO public.accounts(user_id,name,opening_balance,opening_balance_date,is_liability) VALUES(auth.uid(),'Withdrawal destination',200,CURRENT_DATE,false) RETURNING id");
+  const move = (request, direction, amount, financeAccount) =>
+   scalar("SELECT public.record_savings_movement($1,$2,$3,$4,'',$5)", [savings, request, direction, amount, financeAccount]);
+  const depositId = randomUUID();
+  await assert.rejects(move(randomUUID(), 'deposit', 10, foreignBank), /account is no longer available/);
+  const deposit = await move(depositId, 'deposit', 250, bank);
+  assert.equal(deposit.account.balance, 350);
+  assert.equal(deposit.movement.finance_account_id, bank);
+  assert.equal(deposit.movement.finance_account_name, await scalar('SELECT name FROM public.accounts WHERE id=$1', [bank]));
+  assert.equal((await move(depositId, 'deposit', 250, bank)).movement.id, depositId);
+  await assert.rejects(move(depositId, 'deposit', 250, receivingAccount), /already used/);
+  await assert.rejects(move(randomUUID(), 'withdrawal', 351, receivingAccount), /exceeds/);
+  const withdrawal = await move(randomUUID(), 'withdrawal', 50, receivingAccount);
+  assert.equal(withdrawal.account.balance, 300);
+  assert.deepEqual(await readSummary(), { balance: baseline.balance + 300, account_count: baseline.account_count + 1,
+   account_changes: { [bank]: -250, [receivingAccount]: 50 } });
+  await asUser(secondUser, secondSession);
+  assert.deepEqual(await readSummary(), otherSummary);
+  await asUser(owner, session);
+  await db.query('DELETE FROM public.savings_entries WHERE id=$1', [savings]);
+  assert.deepEqual(await readSummary(), baseline);
  });
  await t.test('self-deletion clears only the signed-in user and a new signup starts empty', async () => {
   await asUser(owner, session);

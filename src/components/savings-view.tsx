@@ -185,7 +185,7 @@ export function SavingsView({ ownerId, onNotify }: { ownerId: string; onNotify: 
   }
 
   async function remove(entry: SavingsEntry) {
-    if (deletionPending.current || !window.confirm(`Delete “${entry.name}” and all its savings history?`)) return;
+    if (deletionPending.current || !window.confirm(`Delete “${entry.name}” and all its savings history? This will also remove its linked movements from account balances.`)) return;
     deletionPending.current = true;
     setDeleting(entry.id);
     try {
@@ -217,7 +217,7 @@ export function SavingsView({ ownerId, onNotify }: { ownerId: string; onNotify: 
       {selected ? (
         <>
           <button type="button" className="text-button savings-back" onClick={() => setSelectedId(undefined)}><ArrowLeft size={15} /> Back to savings</button>
-          <SavingsAccountHistory key={selected.id} account={selected} location={locationLabel(selected)} onAccountChanged={updateAccount} onNotify={onNotify} />
+          <SavingsAccountHistory key={selected.id} account={selected} ownerId={ownerId} location={locationLabel(selected)} onAccountChanged={updateAccount} onNotify={onNotify} />
         </>
       ) : (
         <>

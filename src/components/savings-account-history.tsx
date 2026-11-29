@@ -1,25 +1,30 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowDownLeft, ArrowUpRight, PiggyBank, Plus } from 'lucide-react';
 import { RupeeInput } from '@/components/rupee-input';
+import { Select } from '@/components/select';
 import { EmptyPanel, ModalShell } from '@/components/ui';
-import { formatDate, formatMoney } from '@/lib/finance';
+import { formatDate, formatMoney, type Account } from '@/lib/finance';
+import { loadSavingsFundingAccounts } from '@/lib/finance-api';
 import { loadSavingsMovements, recordSavingsMovement, type SavingsEntry, type SavingsMovement, type SavingsMovementDirection } from '@/lib/savings-api';
 
 const activityDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 
-function SavingsMovementForm({ account, direction, onClose, onSave }: {
+function SavingsMovementForm({ account, direction, fundingAccounts, onClose, onSave }: {
   account: SavingsEntry;
   direction: SavingsMovementDirection;
+  fundingAccounts: Pick<Account, 'id' | 'name'>[];
   onClose: () => void;
   onSave: (account: SavingsEntry, movement: SavingsMovement) => void;
 }) {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  const [financeAccountId, setFinanceAccountId] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const requestId = useRef('');
   const withdrawing = direction === 'withdrawal';
+  const accountLabel = withdrawing ? 'To account' : 'From account';
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -37,7 +42,7 @@ function SavingsMovementForm({ account, direction, onClose, onSave }: {
     setError('');
     requestId.current ||= crypto.randomUUID();
     try {
-      const result = await recordSavingsMovement(account.id, requestId.current, direction, Number(amount), note.trim());
+      const result = await recordSavingsMovement(account.id, requestId.current, direction, Number(amount), note.trim(), financeAccountId || null);
       onSave(result.account, result.movement);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not record this entry.');
@@ -56,6 +61,12 @@ function SavingsMovementForm({ account, direction, onClose, onSave }: {
           <label className="full-field">Amount (₹)
             <RupeeInput value={amount} onValueChange={(value) => { setAmount(value); requestId.current = ''; }} autoFocus disabled={saving} />
           </label>
+          <label className="full-field">{accountLabel}
+            <Select aria-label={accountLabel} value={financeAccountId} onChange={(event) => { setFinanceAccountId(event.target.value); requestId.current = ''; }} disabled={saving}>
+              <option value="">Record without an account</option>
+              {fundingAccounts.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            </Select>
+          </label>
           <label className="full-field">Note (optional)
             <input value={note} onChange={(event) => { setNote(event.target.value); requestId.current = ''; }} maxLength={140} disabled={saving} />
           </label>
@@ -70,26 +81,31 @@ function SavingsMovementForm({ account, direction, onClose, onSave }: {
   );
 }
 
-export function SavingsAccountHistory({ account, location, onAccountChanged, onNotify }: {
+export function SavingsAccountHistory({ account, ownerId, location, onAccountChanged, onNotify }: {
   account: SavingsEntry;
+  ownerId: string;
   location: string;
   onAccountChanged: (account: SavingsEntry) => void;
   onNotify: (message: string) => void;
 }) {
   const [movements, setMovements] = useState<SavingsMovement[]>();
+  const [fundingAccounts, setFundingAccounts] = useState<Pick<Account, 'id' | 'name'>[]>([]);
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [direction, setDirection] = useState<SavingsMovementDirection>();
 
   useEffect(() => {
     let active = true;
-    void loadSavingsMovements(account.id).then((result) => {
-      if (active) setMovements(result);
+    void Promise.all([loadSavingsMovements(account.id), loadSavingsFundingAccounts(ownerId)]).then(([history, accounts]) => {
+      if (active) {
+        setMovements(history);
+        setFundingAccounts(accounts);
+      }
     }).catch((caught: unknown) => {
       if (active) setLoadError(caught instanceof Error ? caught.message : 'Could not load your savings history.');
     });
     return () => { active = false; };
-  }, [account.id, loadAttempt]);
+  }, [account.id, ownerId, loadAttempt]);
 
   function saved(updatedAccount: SavingsEntry, movement: SavingsMovement) {
     setMovements((current) => [movement, ...(current ?? []).filter((item) => item.id !== movement.id)]
@@ -132,7 +148,9 @@ export function SavingsAccountHistory({ account, location, onAccountChanged, onN
               <span className="account-icon" aria-hidden="true">{deposit ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}</span>
               <span className="account-info">
                 <b>{deposit ? 'Savings added' : 'Savings withdrawn'}</b>
-                <small>{[activityDate.format(new Date(movement.recorded_at)), movement.note].filter(Boolean).join(' · ')}</small>
+                <small>{[activityDate.format(new Date(movement.recorded_at)),
+                  movement.finance_account_name && (deposit ? 'From ' : 'To ') + movement.finance_account_name,
+                  movement.note].filter(Boolean).join(' · ')}</small>
               </span>
               <span className={`account-balance ${deposit ? 'positive' : 'negative'}`}><b>{deposit ? '+' : ''}{formatMoney(deposit ? movement.amount : -movement.amount)}</b></span>
             </div>;
@@ -144,7 +162,8 @@ export function SavingsAccountHistory({ account, location, onAccountChanged, onN
           </div>
         </div>
       )}
-      {direction ? <SavingsMovementForm account={account} direction={direction} onClose={() => setDirection(undefined)} onSave={saved} /> : null}
+      {direction ? <SavingsMovementForm account={account} direction={direction} fundingAccounts={fundingAccounts}
+        onClose={() => setDirection(undefined)} onSave={saved} /> : null}
     </section>
   );
 }

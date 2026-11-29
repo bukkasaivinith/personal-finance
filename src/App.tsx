@@ -289,6 +289,7 @@ export default function App() {
             summary={summary}
             flows={flows}
             position={position}
+            savingsSummary={data.savingsSummary}
             monthLabel={monthLabel}
             userName={profile?.firstName ?? undefined}
             onAddAccount={() => setModal('account')}
