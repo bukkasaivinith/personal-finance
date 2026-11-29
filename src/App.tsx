@@ -94,8 +94,8 @@ export default function App() {
   const isIpoApplicationPage = activeView === 'ipo-portfolio';
   const isIpoDemats = activeView === 'ipo-demats';
   const activeOwnerId = profile?.id ?? null;
-  const ledgerPage = activeView === 'overview' || activeView === 'transactions' || activeView === 'accounts';
-  const scope = ledgerPage ? 'ledger' : activeView === 'analytics' || activeView === 'investments' || activeView === 'recurring' || activeView === 'setup' ? activeView : 'forms';
+  const showsAccountBalances = activeView === 'overview' || activeView === 'accounts';
+  const scope = showsAccountBalances ? 'ledger' : activeView === 'transactions' || activeView === 'analytics' || activeView === 'investments' || activeView === 'recurring' || activeView === 'setup' ? activeView : 'forms';
   const isAthletePage = activeView === 'athlete' || activeView === 'athlete-activity';
   const needsForms = !isAthletePage && activeView !== 'savings' && activeView !== 'ipo-demats';
   const finance = useFinanceData(needsForms ? activeOwnerId : null, scope);
@@ -229,7 +229,7 @@ export default function App() {
     exportRequests.current.add(request);
     setExportingCsv(true);
     try {
-      const ledger = await loadFinanceData(activeOwnerId, 'ledger', request.signal);
+      const ledger = await loadFinanceData(activeOwnerId, 'transactions', request.signal);
       if (request.signal.aborted) return;
       const rows = sortByDate(ledger.transactions).map((transaction) => [
         transaction.date, transaction.time ?? '', transaction.name, transactionKindLabels[transaction.kind],

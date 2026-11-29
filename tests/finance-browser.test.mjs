@@ -83,6 +83,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
   const rpcPaths = [];
   const policyViolations = [];
   let ledgerError = false;
+  let savingsSummaryMissing = false;
   let rejectSavingsWrite = false;
   const ledger = [...transactions];
   const savings = new Map(savingsActivity.openings.map((entry) => [entry.id, entry]));
@@ -181,6 +182,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
       }
       if (name === 'get_finance_transaction_usage') return json({ types: { [fixtureId]: 1 }, categories: {} });
       if (name === 'get_finance_savings_summary') {
+        if (savingsSummaryMissing) return json({ code: 'PGRST202', message: 'Fixture savings migration is pending' }, 404);
         const accountChanges = {};
         for (const entry of savingsMovements) {
           if (!entry.finance_account_id) continue;
@@ -250,6 +252,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
     return json([], 200, { 'content-range': '*/0', 'access-control-expose-headers': 'content-range' });
   });
   return { page, rpcCalls, rpcPaths, policyViolations, failLedger: () => { ledgerError = true; },
+    setSavingsSummaryMissing: (missing) => { savingsSummaryMissing = missing; },
     setSavingsWriteRejected: (rejected) => { rejectSavingsWrite = rejected; } };
 }
 
@@ -262,7 +265,8 @@ async function signIn(page, email = user.email) {
 
 test('production build opens protected routes, preserves history, clears sign-out, and serves static files', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
-  const { page, rpcCalls, rpcPaths, policyViolations, failLedger } = await newPage(browser);
+  const { page, rpcCalls, rpcPaths, policyViolations, failLedger, setSavingsSummaryMissing } = await newPage(browser);
+  setSavingsSummaryMissing(true);
   const deepLink = await page.goto(origin + '/transactions');
   assert.equal(deepLink.headers()['x-content-type-options'], 'nosniff');
   await waitForHeading(page, 'Welcome back');
@@ -273,6 +277,8 @@ test('production build opens protected routes, preserves history, clears sign-ou
   await signIn(page);
   await waitForHeading(page, 'Transactions');
   await page.getByText('Fixture <draft> & tea').first().waitFor();
+  assert.ok(rpcCalls.includes('get_finance_transaction_page'));
+  assert.ok(!rpcCalls.includes('get_finance_savings_summary'));
   assert.equal(await page.locator('draft').count(), 0);
 
   await page.locator('.sidebar').getByRole('link', { name: 'Analytics', exact: true }).click();
@@ -297,6 +303,7 @@ test('production build opens protected routes, preserves history, clears sign-ou
   await page.goto(origin + '/mobile');
   await waitForHeading(page, 'New Transaction');
   assert.ok(!rpcPaths.some(([name, path]) => name === 'get_finance_transaction_page' && path === '/mobile'));
+  setSavingsSummaryMissing(false);
   await page.getByRole('button', { name: 'Open dashboard' }).click();
   await waitForHeading(page, 'Dashboard');
 

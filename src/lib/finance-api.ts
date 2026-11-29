@@ -123,7 +123,7 @@ function statusOf(row: StatusRow) {
   return { isActive: row.is_active, deletedAt: row.deleted_at };
 }
 
-export type FinanceScope = 'forms' | 'ledger' | 'analytics' | 'recurring' | 'investments' | 'audit' | 'setup';
+export type FinanceScope = 'forms' | 'ledger' | 'transactions' | 'analytics' | 'recurring' | 'investments' | 'audit' | 'setup';
 
 const pageSize = 1000;
 
@@ -304,7 +304,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
       .eq('user_id', workspaceOwnerId).order('category_id').order('transaction_type_id'), signal),
     readRows(true, supabase.from('accounts').select('id, name, description, opening_balance, opening_balance_date, is_liability, is_active, deleted_at', { count: 'exact' })
       .eq('user_id', workspaceOwnerId).order('created_at').order('id'), signal),
-    scope === 'ledger' || scope === 'analytics' || scope === 'recurring' || recurringId || recordId('transactions')
+    scope === 'ledger' || scope === 'transactions' || scope === 'analytics' || scope === 'recurring' || recurringId || recordId('transactions')
       ? loadWorkspaceTransactions(workspaceOwnerId, signal, scope === 'recurring' || Boolean(recurringId), lookup)
       : [],
     readRows(Boolean(budgetId), budgetsQuery, signal),
