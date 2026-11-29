@@ -107,7 +107,7 @@ export default function App() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [financeExpanded, setFinanceExpanded] = useState(false);
+  const [financeExpanded, setFinanceExpanded] = useState(true);
   const primaryView = workspaceNavigation.some((item) => item.id === activeView) ? 'overview'
     : isIpoApplicationPage || isIpoDemats ? 'investments' : activeView === 'athlete-activity' ? 'athlete' : activeView;
   const [toast, setToast] = useState('');

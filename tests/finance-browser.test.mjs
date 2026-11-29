@@ -282,10 +282,9 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
     await signIn(page, user.email, false);
     await waitForHeading(page, 'Dashboard');
     assert.equal(new URL(page.url()).pathname, '/');
-    const expand = page.getByRole('button', { name: 'Expand Personal Financing', exact: true });
-    assert.equal(await expand.getAttribute('aria-expanded'), 'false');
-    assert.equal(await page.locator('#finance-navigation').isVisible(), false);
-    await expand.click();
+    const collapse = page.getByRole('button', { name: 'Collapse Personal Financing', exact: true });
+    assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('#finance-navigation').isVisible(), true);
     assert.deepEqual(await page.locator('#finance-navigation a').allTextContents(),
       ['Dashboard', 'Transactions', 'Analysis', 'Accounts', 'Savings', 'Savings goals', 'Categories', 'Recurring']);
     await openFinancePage(page, 'Transactions');
@@ -297,17 +296,17 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
   }
 });
 
-test('Personal Financing stays collapsed until expanded and groups the same pages on mobile', { timeout: 120000 }, async (t) => {
+test('Personal Financing starts expanded and can collapse and expand on desktop and mobile', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const { page } = await newPage(browser);
   await page.goto(origin + '/transactions');
   await signIn(page);
   await waitForHeading(page, 'Transactions');
   const sidebar = page.locator('.sidebar');
-  assert.deepEqual((await sidebar.getByRole('link').allTextContents()).map((label) => label.trim()), ['Personal Financing', 'Investments', 'Athlete Hub', 'Settings']);
+  assert.equal(await page.locator('#finance-navigation').isVisible(), true);
   await sidebar.getByRole('link', { name: 'Personal Financing', exact: true }).click();
   await waitForHeading(page, 'Dashboard');
-  assert.equal(await page.locator('#finance-navigation').isVisible(), false);
+  assert.equal(await page.locator('#finance-navigation').isVisible(), true);
   await openFinancePage(page, 'Analysis');
   await waitForHeading(page, 'Analysis');
   await sidebar.getByRole('button', { name: 'Collapse Personal Financing', exact: true }).click();
