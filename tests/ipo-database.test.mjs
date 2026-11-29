@@ -1017,9 +1017,12 @@ test('IPO accounting on the complete application migration history', async (t) =
  });
  await t.test('designated admin sees counts, suspends access and deletes users while ordinary users are denied', async () => {
   await db.exec('RESET ROLE');
-  const admin = await scalar("SELECT id FROM auth.users WHERE email='bukkasaivinith2@gmail.com'"), adminSession = randomUUID();
-  await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)', [adminSession,admin]);
+  await db.exec("UPDATE auth.users SET email='former-admin@example.test' WHERE email='bukkasaivinith2@gmail.com'");
+  await db.exec("UPDATE public.profiles SET email='former-admin@example.test' WHERE email='bukkasaivinith2@gmail.com'");
   await db.exec(await readFile(new URL(adminMigration,directory),'utf8'));
+  const admin = randomUUID(), adminSession = randomUUID();
+  await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)', [admin,'bukkasaivinith2@gmail.com']);
+  await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)', [adminSession,admin]);
   await asUser(secondUser,secondSession);
   await assert.rejects(db.query('SELECT public.list_platform_user_counts()'), /Administrator access/);
   await assert.rejects(db.query('SELECT public.set_platform_user_suspension($1,true)', [admin]), /Administrator access/);

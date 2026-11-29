@@ -1,22 +1,13 @@
 BEGIN;
 
--- Pin the role to the existing account ID. Email changes and new signups cannot claim it.
-DO $$
-DECLARE admin_id uuid;
-BEGIN
-  SELECT id INTO admin_id FROM auth.users
-  WHERE lower(email) = 'bukkasaivinith2@gmail.com' AND email_confirmed_at IS NOT NULL;
-  IF admin_id IS NULL THEN RAISE EXCEPTION 'Create and verify the designated administrator account first.'; END IF;
-  INSERT INTO public.platform_administrators(user_id) VALUES(admin_id) ON CONFLICT DO NOTHING;
-END;
-$$;
-
+-- Read the authenticated account email so this also works for future signups.
 CREATE OR REPLACE FUNCTION public.is_platform_admin()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
   SELECT public.is_finance_user_active(auth.uid())
     AND public.is_current_single_device_session()
-    AND EXISTS (SELECT 1 FROM public.platform_administrators a JOIN auth.users u ON u.id = a.user_id
-      WHERE a.user_id = auth.uid() AND lower(u.email) = 'bukkasaivinith2@gmail.com');
+    AND EXISTS (SELECT 1 FROM auth.users u
+      WHERE u.id = auth.uid() AND lower(u.email) = 'bukkasaivinith2@gmail.com'
+        AND u.email_confirmed_at IS NOT NULL);
 $$;
 
 DROP FUNCTION public.get_current_finance_profile();
