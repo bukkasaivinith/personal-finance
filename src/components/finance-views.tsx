@@ -288,12 +288,6 @@ export function DashboardView({
           icon={<ArrowUpRight size={16} />}
         />
         <Metric
-          label="Left after expenses"
-          value={formatMoney(summary.net)}
-          foot={summary.savingsRate === null ? 'Add income to see your savings rate' : `${summary.savingsRate}% of income kept`}
-          icon={<PiggyBank size={16} />}
-        />
-        <Metric
           label="Total savings"
           value={savingsSummary ? formatMoney(savingsSummary.balance) : '—'}
           foot={savingsSummary ? `${savingsSummary.accountCount} savings ${savingsSummary.accountCount === 1 ? 'account' : 'accounts'}` : 'Loading savings…'}
