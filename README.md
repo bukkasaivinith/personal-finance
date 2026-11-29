@@ -65,8 +65,8 @@ If that migration has already been run, apply newer migrations in filename order
 
 1. Apply [20261128120000_private_workspaces_per_user.sql](supabase/migrations/20261128120000_private_workspaces_per_user.sql) after the earlier migrations and before deploying the frontend. In **Supabase → SQL Editor**, run the complete file.
 2. Sign in once with the original account before opening registrations so it can finish claiming any eligible legacy records.
-3. In **Authentication → Sign In / Providers**, enable **Allow new users to sign up** and keep **Confirm email** on for the email provider. Configure custom SMTP to send confirmation links to addresses outside the Supabase project team. Use your production website as the **Site URL**. [Supabase sign-up settings](https://supabase.com/docs/guides/auth/general-configuration) · [Email delivery setup](https://supabase.com/docs/guides/auth/auth-smtp)
-4. Deploy the frontend. Open **Create account** from the sign-in screen and confirm the new email. A new account opens its own workspace with the three standard transaction types.
+3. In **Authentication → Sign In / Providers → User Signups**, enable **Allow new users to sign up** and turn **Confirm email** off for immediate sign-up. Configure custom SMTP with a verified sender for password reset emails to users outside the Supabase project team. Use your production website as the **Site URL**. [Supabase sign-up settings](https://supabase.com/docs/guides/auth/general-configuration) · [Email delivery setup](https://supabase.com/docs/guides/auth/auth-smtp)
+4. Deploy the frontend. Open **Create account** from the sign-in screen and enter the same password in both password fields. A new account opens its own workspace with the three standard transaction types.
 
 ### Single-device session protection
 

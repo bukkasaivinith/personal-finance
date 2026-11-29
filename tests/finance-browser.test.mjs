@@ -77,7 +77,8 @@ async function startFixture(t, mapKey = '') {
 }
 
 async function newPage(browser, transactions = [transaction], savingsActivity = { openings: [], movements: [] }, athlete, finance, signupSession) {
-  const page = await browser.newPage({ serviceWorkers: 'allow' });
+  const context = await browser.newContext({ serviceWorkers: 'allow' });
+  const page = await context.newPage();
   const rpcCalls = [];
   const rpcPaths = [];
   const policyViolations = [];
@@ -92,7 +93,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
   page.on('console', (message) => {
     if (message.text().includes('Content Security Policy')) policyViolations.push(message.text());
   });
-  await page.route('https://**/*', async (route) => {
+  await context.route('https://**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== api) return route.abort();
@@ -112,7 +113,8 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
       if (input?.email === 'limited@example.test') return json({ msg: 'rate limit', code: 'over_request_rate_limit' }, 429);
       return json(signupSession && input?.email === signupSession.user.email ? signupSession : model);
     }
-    if (url.pathname.endsWith('/signup') && signupSession) return json({ user: signupSession.user });
+    if (url.pathname.endsWith('/signup') && signupSession) return json(signupSession);
+    if (url.pathname.endsWith('/recover')) return json({});
     if (url.pathname.endsWith('/logout')) return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
     if (url.pathname.endsWith('/user')) return json(session.user);
     const savingsPage = (rows) => json(rows, 200, {
@@ -901,7 +903,7 @@ test('Athlete Hub opens a private activity page with a chart, a route, and expan
   assert.equal(page.url(), activityUrl);
 });
 
-test('a different email can create an account and open its own private workspace', { timeout: 120000 }, async (t) => {
+test('matching passwords open a new private workspace without email confirmation', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const newUser = { ...user, id: 'a0000000-0000-4000-8000-000000000002', email: 'new@example.test',
     user_metadata: { first_name: 'New', last_name: 'Member' } };
@@ -921,24 +923,24 @@ test('a different email can create an account and open its own private workspace
   await page.getByLabel('Last name', { exact: true }).fill('Member');
   await page.getByLabel('Email address', { exact: true }).fill(newUser.email);
   await page.getByLabel('Password', { exact: true }).fill('fixture-password-do-not-use');
+  const createAccount = page.getByRole('button', { name: 'Create account', exact: true });
+  assert.equal(await createAccount.isDisabled(), true);
+  const confirmPassword = page.getByLabel('Confirm password', { exact: true });
+  await confirmPassword.fill('fixture-different-password');
+  await page.getByRole('alert').getByText('The passwords do not match.').waitFor();
+  assert.equal(await createAccount.isDisabled(), true);
+  await confirmPassword.fill('fixture-password-do-not-use');
+  assert.equal(await page.getByText('The passwords do not match.').count(), 0);
   const signupRequest = page.waitForRequest((request) => request.url().startsWith(api + '/auth/v1/signup') && request.method() === 'POST');
-  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await createAccount.click();
   const signup = await signupRequest;
   assert.equal(signup.postDataJSON().email, newUser.email);
   assert.deepEqual(signup.postDataJSON().data, newUser.user_metadata);
   assert.equal(new URL(signup.url()).searchParams.get('redirect_to'), origin);
-  await waitForHeading(page, 'Check your email');
-  assert.equal(await page.locator('.sidebar').count(), 0);
-  assert.ok(!rpcCalls.includes('open_finance_workspace'));
-
-  const fragment = new URLSearchParams({ type: 'signup', access_token: newSession.access_token,
-    refresh_token: newSession.refresh_token, expires_in: '3600', token_type: 'bearer' });
-  await page.goto(origin + '/#' + fragment);
   await waitForHeading(page, 'No transactions yet');
+  assert.equal(await page.getByRole('heading', { name: 'Check your email' }).count(), 0);
   assert.ok(rpcCalls.includes('can_open_finance_workspace'));
   assert.equal(await page.getByText(transaction.name, { exact: true }).count(), 0);
-  await page.locator('.sidebar').getByRole('link', { name: 'Transactions', exact: true }).click();
-  await waitForHeading(page, 'No transactions yet');
   await page.reload();
   await waitForHeading(page, 'No transactions yet');
   await signOut();
@@ -947,14 +949,43 @@ test('a different email can create an account and open its own private workspace
   await page.getByText(transaction.name, { exact: true }).first().waitFor();
 });
 
-test('a password recovery link opens the recovery form before the finance workspace', { timeout: 120000 }, async (t) => {
+test('a password recovery link only resets its account with another signed-in tab open', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
-  const { page, rpcCalls } = await newPage(browser);
-  const fragment = new URLSearchParams({ type: 'recovery', access_token: model.access_token, refresh_token: model.refresh_token, expires_in: '3600', token_type: 'bearer' });
-  await page.goto(origin + '/#' + fragment);
-  await waitForHeading(page, 'Choose a new password');
-  assert.ok(!rpcCalls.includes('get_finance_transaction_page'));
-  assert.equal(new URL(page.url()).hash, '');
+  const recoveryUser = { ...user, id: 'a0000000-0000-4000-8000-000000000002', email: 'recover@example.test' };
+  const recoverySession = sessionFor(recoveryUser);
+  const { page, rpcPaths } = await newPage(browser, undefined, undefined, undefined, undefined, recoverySession);
+  await page.goto(origin + '/transactions');
+  await signIn(page);
+  await page.getByText(transaction.name, { exact: true }).first().waitFor();
+
+  const recoveryTab = await page.context().newPage();
+  await recoveryTab.goto(origin + '/transactions');
+  await recoveryTab.getByRole('button', { name: 'Forgot password?', exact: true }).click();
+  await recoveryTab.getByLabel('Email address', { exact: true }).fill(recoveryUser.email);
+  const requestLink = recoveryTab.waitForRequest((request) => new URL(request.url()).pathname === '/auth/v1/recover' && request.method() === 'POST');
+  await recoveryTab.getByRole('button', { name: 'Send reset link', exact: true }).click();
+  assert.equal((await requestLink).postDataJSON().email, recoveryUser.email);
+  await recoveryTab.getByRole('status').filter({ hasText: 'a reset link is on its way' }).waitFor();
+
+  const fragment = new URLSearchParams({
+    type: 'recovery', access_token: recoverySession.access_token, refresh_token: recoverySession.refresh_token,
+    expires_in: '3600', token_type: 'bearer',
+  });
+  await recoveryTab.goto(origin + '/#' + fragment);
+  await waitForHeading(recoveryTab, 'Choose a new password');
+  await recoveryTab.getByText(`Resetting the password for ${recoveryUser.email}.`, { exact: true }).waitFor();
+  assert.equal(new URL(recoveryTab.url()).hash, '');
+  assert.ok(!rpcPaths.some(([name, path]) => name === 'get_finance_transaction_page' && path === '/'));
+  assert.equal(await page.getByRole('heading', { name: 'Choose a new password' }).count(), 0);
+
+  await recoveryTab.getByLabel('New password', { exact: true }).fill('fixture-recovery-password');
+  await recoveryTab.getByLabel('Confirm new password', { exact: true }).fill('fixture-recovery-password');
+  const updatePassword = recoveryTab.waitForRequest((request) => new URL(request.url()).pathname === '/auth/v1/user' && request.method() === 'PUT');
+  await recoveryTab.getByRole('button', { name: 'Update password', exact: true }).click();
+  assert.equal((await updatePassword).headers().authorization, 'Bearer ' + recoverySession.access_token);
+  await waitForHeading(recoveryTab, 'Welcome back');
+  await page.getByText(transaction.name, { exact: true }).first().waitFor({ timeout: 5000 });
+  assert.equal(await page.getByRole('heading', { name: 'Choose a new password' }).count(), 0);
 });
 
 test('a savings account emoji can be added, changed, and removed across reloads', { timeout: 120000 }, async (t) => {

@@ -1,6 +1,7 @@
 import { clearFinanceTabSession, supabase } from '@/lib/supabase';
 import { publicApiError } from '@/lib/public-api-error';
 import { activateCurrentSingleDeviceSession, endCurrentSingleDeviceSession } from '@/lib/session-api';
+import { browserSessionId } from '@/lib/session-identity';
 
 export const PASSWORD_MIN_LENGTH = 12;
 export const PROFILE_NAME_MAX_LENGTH = 80;
@@ -120,7 +121,19 @@ export async function sendPasswordReset(email: string): Promise<void> {
   if (error) throw new Error('We could not send the reset link. Please try again.');
 }
 
-export async function updatePassword(password: string): Promise<void> {
+export type PasswordRecoverySession = {
+  userId: string;
+  sessionId: string;
+  email?: string;
+};
+
+export async function updatePassword(password: string, recovery: PasswordRecoverySession): Promise<void> {
+  const { data, error: sessionError } = await supabase.auth.getSession();
+  const session = data.session;
+  if (sessionError || !session || session.user.id !== recovery.userId
+    || browserSessionId(session.access_token) !== recovery.sessionId) {
+    throw new Error('This password reset session expired or changed. Open a new reset link.');
+  }
   const { error } = await supabase.auth.updateUser({ password });
   if (error) throw new Error('We could not update your password. Request a new reset link and try again.');
 }

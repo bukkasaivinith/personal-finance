@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2 } from 'lucide-react';
 import { CompleteProfileForm, CreateAccountForm, ForgotPasswordForm, NewPasswordForm, SignInForm, AuthShell } from '@/components/auth-forms';
-import { claimWorkspace, closeFinanceSession, loadCurrentFinanceProfile, requireFinanceWorkspaceAccess, type CurrentFinanceProfile } from '@/lib/auth-api';
+import { claimWorkspace, closeFinanceSession, loadCurrentFinanceProfile, requireFinanceWorkspaceAccess, type CurrentFinanceProfile, type PasswordRecoverySession } from '@/lib/auth-api';
 import { CurrentFinanceProfileContext } from '@/lib/current-finance-profile';
 import { activateCurrentSingleDeviceSession, endCurrentSingleDeviceSession, SESSION_REPLACED_NOTICE, validateCurrentSingleDeviceSession } from '@/lib/session-api';
-import { supabase } from '@/lib/supabase';
+import { isFinanceTabSession, supabase } from '@/lib/supabase';
 import { browserSessionId } from '@/lib/session-identity';
 
 function profileNeedsName(profile: CurrentFinanceProfile | null): boolean {
@@ -16,7 +16,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [checked, setChecked] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<CurrentFinanceProfile | null>(null);
-  const [recovering, setRecovering] = useState(false);
+  const [recovery, setRecovery] = useState<PasswordRecoverySession | null>(null);
+  const recovering = recovery !== null;
   const [signedOutPage, setSignedOutPage] = useState<'signIn' | 'forgot' | 'create'>('signIn');
   const [verifiedSessionId, setVerifiedSessionId] = useState<string | null>(null);
   const sessionId = session ? browserSessionId(session.access_token) : null;
@@ -35,11 +36,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
       if (active) { setChecked(true); setNotice('Could not open the session. Please sign in again.'); }
     });
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      // The auth SDK broadcasts across tabs. Only this tab's stored session can drive its UI.
+      if (!isFinanceTabSession(next?.access_token ?? null)) return;
       setSession(next);
       setChecked(true);
-      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+      if (event === 'PASSWORD_RECOVERY' && next) {
+        const id = browserSessionId(next.access_token);
+        if (id) setRecovery({ sessionId: id, userId: next.user.id, email: next.user.email });
+      }
       if (event === 'SIGNED_OUT') {
-        setRecovering(false);
+        setRecovery(null);
         setVerifiedSessionId(null);
         setProfile(null);
         setSignedOutPage('signIn');
@@ -117,7 +123,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [session, recovering, ready, signOutReplacedSession]);
 
   if (!checked) return <AuthShell><p className="auth-status"><Loader2 size={18} className="auth-spin" /> Checking your session</p></AuthShell>;
-  if (recovering) return <NewPasswordForm onComplete={async () => { try { await endCurrentSingleDeviceSession(); } finally { await closeFinanceSession('global'); } setRecovering(false); setNotice('Your password has been updated. Sign in with your new password.'); }} />;
+  if (recovery) return <NewPasswordForm key={recovery.sessionId} recovery={recovery} onComplete={async () => {
+    try { await endCurrentSingleDeviceSession(); }
+    finally { await closeFinanceSession('global'); }
+    setRecovery(null);
+    setNotice('Your password has been updated. Sign in with your new password.');
+  }} />;
   if (!session) {
     if (signedOutPage === 'forgot') return <ForgotPasswordForm onBack={() => setSignedOutPage('signIn')} />;
     if (signedOutPage === 'create') return <CreateAccountForm onBack={() => setSignedOutPage('signIn')} />;

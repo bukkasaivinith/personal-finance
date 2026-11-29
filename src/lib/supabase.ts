@@ -23,6 +23,16 @@ export const supabase = createClient(supabaseUrl, import.meta.env.VITE_SUPABASE_
   },
 });
 
+export function isFinanceTabSession(accessToken: string | null): boolean {
+  const stored = tabSessionStorage.getItem(authStorageKey);
+  if (!stored) return accessToken === null;
+  try {
+    return JSON.parse(stored)?.access_token === accessToken;
+  } catch {
+    return false;
+  }
+}
+
 export function clearFinanceTabSession(): void {
   for (const suffix of ['', '-user', '-code-verifier']) tabSessionStorage.removeItem(authStorageKey + suffix);
 }
