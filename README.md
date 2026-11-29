@@ -1,5 +1,7 @@
 # Personal Finance
 
+Habit Tracker: follow the [database and API setup steps](docs/habit-tracker.md) before deploying the new module.
+
 A Vite + React personal-finance app backed by Supabase Auth and a Supabase database.
 
 ## Run locally

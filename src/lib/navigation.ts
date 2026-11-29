@@ -5,6 +5,8 @@ import {
   CalendarDays,
   ChartNoAxesCombined,
   Home,
+  ListChecks,
+  Plus,
   PiggyBank,
   Tags,
   Target,
@@ -26,6 +28,10 @@ export const viewPaths = {
   'ipo-demats': '/investments/ipo/demats',
   athlete: '/athlete-hub',
   'athlete-activity': '/athlete-hub/activities/:activityId',
+  habits: '/habits',
+  'habit-new': '/habits/new',
+  'habit-progress': '/habits/progress',
+  'habit-updates': '/habits/daily',
   setup: '/setup',
   settings: '/settings',
 } as const;
@@ -63,6 +69,13 @@ export const manageNavigation: NavItem[] = [
   { id: 'athlete', label: 'Athlete Hub', icon: Activity },
 ];
 
+export const habitNavigation: NavItem[] = [
+  { id: 'habits', label: 'Dashboard', icon: Home },
+  { id: 'habit-new', label: 'New habit', icon: Plus },
+  { id: 'habit-progress', label: 'Progress', icon: BarChart3 },
+  { id: 'habit-updates', label: 'Daily Updates', icon: ListChecks },
+];
+
 export const pageCopy: Record<View, { title: string; eyebrow: string }> = {
   'main-dashboard': { title: 'Dashboard', eyebrow: todayLabel },
   overview: { title: 'Dashboard', eyebrow: todayLabel },
@@ -77,6 +90,10 @@ export const pageCopy: Record<View, { title: string; eyebrow: string }> = {
   'ipo-demats': { title: 'Demat account holders', eyebrow: 'IPO' },
   athlete: { title: 'Athlete Hub', eyebrow: 'Private training and recovery' },
   'athlete-activity': { title: 'Activity details', eyebrow: 'Athlete Hub' },
+  habits: { title: 'Habit Tracker', eyebrow: 'Small steps, lasting change' },
+  'habit-new': { title: 'New habit', eyebrow: 'Habit Tracker' },
+  'habit-progress': { title: 'Progress', eyebrow: 'Habit Tracker' },
+  'habit-updates': { title: 'Daily Updates', eyebrow: 'Habit Tracker' },
   setup: { title: 'Categories', eyebrow: 'How you record and group money' },
   settings: { title: 'Settings', eyebrow: 'Preferences and data' },
 };

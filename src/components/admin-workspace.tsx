@@ -25,6 +25,7 @@ function SessionTime({ value }: { value?: string | null }) {
 export function AdminWorkspace({ userId }: { userId: string }) {
   const [users, setUsers] = useState<User[]>([]);
   const [counts, setCounts] = useState<Counts[]>([]);
+  const [habitCounts,setHabitCounts]=useState<{user_id:string;habit_count:number}[]|null>(null);
   const [view, setView] = useState<'users' | 'analysis'>('users');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -36,12 +37,14 @@ export function AdminWorkspace({ userId }: { userId: string }) {
     setLoading(true);
     setError('');
     try {
-      const [people, usage] = await Promise.all([
+      const [people, usage, habitUsage] = await Promise.all([
         supabase.rpc('list_platform_users'), supabase.rpc('list_platform_user_counts'),
+        supabase.schema('habit_tracker').rpc('platform_habit_counts'),
       ]);
       if (people.error || usage.error) throw new Error('Could not load administrator records. Please try again.');
       setUsers((people.data as User[]).filter((person) => !person.deleted_at));
       setCounts(usage.data as Counts[]);
+      setHabitCounts(habitUsage.error ? null : habitUsage.data ?? []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load administrator records.');
     } finally { setLoading(false); }
@@ -89,6 +92,7 @@ export function AdminWorkspace({ userId }: { userId: string }) {
         {view === 'analysis' ? <>
           <Metric label="Transactions" value={counts.reduce((total, entry) => total + Number(entry.transaction_count), 0).toLocaleString()} foot="Across user accounts" icon={<BarChart3 size={17} />} />
           <Metric label="Categories" value={counts.reduce((total, entry) => total + Number(entry.category_count), 0).toLocaleString()} foot="Across user accounts" icon={<Folder size={17} />} />
+          <Metric label="Habits" value={habitCounts ? habitCounts.reduce((sum,row)=>sum+Number(row.habit_count),0).toLocaleString() : 'Unavailable'} foot="Counts only, including archives" icon={<CheckCircle2 size={17}/>}/>
         </> : <>
           <Metric label="Total users" value={users.length.toLocaleString()} foot="Registered accounts" icon={<Users size={17} />} />
           <Metric label="Active users" value={activeUsers.toLocaleString()} foot="Accounts with access" icon={<CheckCircle2 size={17} />} />
@@ -106,7 +110,7 @@ export function AdminWorkspace({ userId }: { userId: string }) {
               <div><dt>Last login</dt><dd><SessionTime value={usage?.last_login_at} /></dd></div>
             </dl>}
           </div></div>
-          {view === 'analysis' ? <div className="admin-user-counts"><span>Transactions <strong>{Number(usage?.transaction_count ?? 0).toLocaleString()}</strong></span><span>Categories <strong>{Number(usage?.category_count ?? 0).toLocaleString()}</strong></span></div>
+          {view === 'analysis' ? <div className="admin-user-counts"><span>Transactions <strong>{Number(usage?.transaction_count ?? 0).toLocaleString()}</strong></span><span>Categories <strong>{Number(usage?.category_count ?? 0).toLocaleString()}</strong></span><span>Habits <strong>{habitCounts ? Number(habitCounts.find(row=>row.user_id===person.id)?.habit_count ?? 0).toLocaleString() : 'Unavailable'}</strong></span></div>
             : person.id !== userId && <div className="admin-user-counts">
               <button className="secondary-button" disabled={busy} onClick={() => void updateUser(person, false)}>{person.is_suspended ? <CheckCircle2 size={15} /> : <PauseCircle size={15} />}{person.is_suspended ? 'Reactivate' : 'Suspend'}</button>
               <button className="secondary-button admin-delete-button" disabled={busy} onClick={() => { setDeleting(person); setConfirmation(''); }}><Trash2 size={15} />Delete</button>

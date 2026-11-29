@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useMatches, useNavigate } from 'react-router';
-import { ChevronDown, Home, IndianRupee, LogOut, Menu, MoreHorizontal, Plus, Settings, Wallet, X } from 'lucide-react';
+import { ChevronDown, Home, IndianRupee, ListChecks, LogOut, Menu, MoreHorizontal, Plus, Settings, Wallet, X } from 'lucide-react';
 import '@/components/finance-navigation.css';
 import { signOut } from '@/lib/auth-api';
 import { AddAccountModal, AddTransactionModal, EditAccountModal } from '@/components/finance-forms';
@@ -11,6 +11,7 @@ import { InvestmentsView } from '@/components/investments-view';
 import { IpoPortfolio } from '@/components/ipo-portfolio';
 import { AthleteHub, AthletePreferencesButton } from '@/components/athlete-hub';
 import { AthleteActivityPage } from '@/components/athlete-activity-page';
+import { HabitTracker } from '@/components/habit-tracker';
 import { loadAthleteHubData } from '@/lib/athlete-api';
 import { SetupView } from '@/components/setup-views';
 import { EmptyPanel } from '@/components/ui';
@@ -33,7 +34,7 @@ import {
   type TransactionKind,
   type Transaction,
 } from '@/lib/finance';
-import { manageNavigation, pageCopy, viewPaths, workspaceNavigation, type NavItem, type View } from '@/lib/navigation';
+import { habitNavigation, manageNavigation, pageCopy, viewPaths, workspaceNavigation, type NavItem, type View } from '@/lib/navigation';
 import { useFinanceData } from '@/lib/use-finance-data';
 import { analyzeTransactions, emptyTransactionAnalysisFilters } from '@/lib/transaction-analysis';
 
@@ -98,7 +99,8 @@ export default function App() {
   const activeOwnerId = profile?.id ?? null;
   const scope = activeView === 'overview' ? 'dashboard' : activeView === 'accounts' ? 'ledger' : activeView === 'transactions' || activeView === 'analytics' || activeView === 'investments' || activeView === 'recurring' || activeView === 'setup' ? activeView : 'forms';
   const isAthletePage = activeView === 'athlete' || activeView === 'athlete-activity';
-  const needsForms = !isAthletePage && activeView !== 'savings' && activeView !== 'ipo-demats' && activeView !== 'main-dashboard';
+  const isHabitPage = habitNavigation.some(item=>item.id===activeView);
+  const needsForms = !isHabitPage && !isAthletePage && activeView !== 'savings' && activeView !== 'ipo-demats' && activeView !== 'main-dashboard';
   const finance = useFinanceData(needsForms ? activeOwnerId : null, scope);
   const data = finance.data ?? emptyFinance;
   const { accounts, transactions, categories, standardTypes, recurringEntries, investments, investmentTypes } = data;
@@ -108,8 +110,9 @@ export default function App() {
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [financeExpanded, setFinanceExpanded] = useState(true);
+  const [habitsExpanded, setHabitsExpanded] = useState(true);
   const primaryView = workspaceNavigation.some((item) => item.id === activeView) ? 'overview'
-    : isIpoApplicationPage || isIpoDemats ? 'investments' : activeView === 'athlete-activity' ? 'athlete' : activeView;
+    : isHabitPage ? 'habits' : isIpoApplicationPage || isIpoDemats ? 'investments' : activeView === 'athlete-activity' ? 'athlete' : activeView;
   const [toast, setToast] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<'all' | TransactionKind>('all');
@@ -155,7 +158,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!activeOwnerId || activeView === 'main-dashboard' || (needsForms && !finance.data) || recurringChecked) return;
+    if (!activeOwnerId || isHabitPage || activeView === 'main-dashboard' || (needsForms && !finance.data) || recurringChecked) return;
     setRecurringChecked(true);
     void actions.processDueRecurringEntries()
       .then((generated) => { if (generated) showToast(`${generated} due recurring ${generated === 1 ? 'entry was' : 'entries were'} added.`); })
@@ -163,7 +166,7 @@ export default function App() {
         // A recurring rule is optional. The Recurring page gives the user a
         // visible retry button if processing is temporarily unavailable.
       });
-  }, [actions, activeOwnerId, activeView, finance.data, needsForms, recurringChecked]);
+  }, [actions, activeOwnerId, activeView, finance.data, needsForms, recurringChecked, isHabitPage]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -379,6 +382,11 @@ export default function App() {
         );
       case 'athlete':
         return <AthleteHub onNotify={showToast} />;
+      case 'habits':
+      case 'habit-new':
+      case 'habit-progress':
+      case 'habit-updates':
+        return <HabitTracker key={activeOwnerId} ownerId={activeOwnerId ?? ''} view={activeView}/>;
       case 'athlete-activity':
         return <AthleteActivityPage key={currentRoute.params.activityId} id={currentRoute.params.activityId ?? ''} onNotify={showToast} />;
       case 'settings':
@@ -412,6 +420,11 @@ export default function App() {
               <NavigationGroup label="Personal Financing pages" items={workspaceNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
             </div>
             <NavigationGroup label="Main sections" items={manageNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
+            <div className="finance-section-heading">
+              <Link className={`side-link ${isHabitPage ? 'active' : ''}`} to={viewPaths.habits} onClick={()=>setMobileMenuOpen(false)}><ListChecks size={17}/>Habit Tracker</Link>
+              <button className="finance-expand-button" type="button" aria-label={habitsExpanded?'Collapse Habit Tracker':'Expand Habit Tracker'} aria-expanded={habitsExpanded} aria-controls="habit-navigation" onClick={()=>setHabitsExpanded(value=>!value)}><ChevronDown size={16}/></button>
+            </div>
+            <div id="habit-navigation" className="finance-subnavigation" hidden={!habitsExpanded}><NavigationGroup label="Habit Tracker pages" items={habitNavigation} activeView={activeView} onSelect={()=>setMobileMenuOpen(false)}/></div>
           </div>
         </div>
         <div className="sidebar-bottom">
@@ -438,7 +451,7 @@ export default function App() {
             <div className="eyebrow">{pageCopy[activeView].eyebrow}</div>
             <h1>{pageCopy[activeView].title}</h1>
           </div>
-          {activeView !== 'transactions' && activeView !== 'main-dashboard' && !isAthletePage && activeView !== 'savings' ? (
+          {activeView !== 'transactions' && activeView !== 'main-dashboard' && !isHabitPage && !isAthletePage && activeView !== 'savings' ? (
             <div className="top-actions">
               <button className={`primary-button header-action${isIpoApplicationPage ? ' ipo-header-action' : ''}`} type="button" onClick={() => setModal(isIpoApplicationPage ? 'ipo' : isIpoDemats ? 'ipo-demat' : 'transaction')}>
                 <span className="header-action-icon" aria-hidden="true">
@@ -471,7 +484,7 @@ export default function App() {
       </main>
 
       <nav className="mobile-nav" aria-label="Primary">
-        {[{ id: 'main-dashboard' as const, label: 'Dashboard', icon: Home }, { id: 'overview' as const, label: 'Personal Financing', icon: Wallet }, ...manageNavigation].map((item) => (
+        {[{ id: 'main-dashboard' as const, label: 'Dashboard', icon: Home }, { id: 'overview' as const, label: 'Personal Financing', icon: Wallet }, ...manageNavigation, {id:'habits' as const,label:'Habits',icon:ListChecks}].map((item) => (
           <Link key={item.id} to={viewPaths[item.id]} className={primaryView === item.id ? 'active' : ''}
             aria-current={activeView === item.id ? 'page' : undefined} onClick={() => setMobileMenuOpen(false)}
           >

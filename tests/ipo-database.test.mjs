@@ -36,10 +36,11 @@ test('IPO accounting on the complete application migration history', async (t) =
  const linkedSavingsMigration = '20261129120000_link_savings_to_accounts.sql';
  const adminMigration = '20261129140000_restore_platform_admin.sql';
  const adminActivityMigration = '20261129160000_platform_user_login_activity.sql';
+ const habitMigration = '20261129180000_private_habit_tracker.sql';
  for (const name of (await readdir(directory)).filter(n => n.endsWith('.sql')).sort()) {
   if ([ownerMigration, disableIpoMigration, portfolioMigration, dematLotsMigration, editDematMigration, manageApplicationsMigration,
    allotmentDateMigration, savingsMigration, ipoResultsMigration, savingsHistoryMigration, ipoPresentValueMigration, ipoNotAllottedMigration,
-   financeReadsMigration, savingsEmojiMigration, standardTypesMigration, privateWorkspacesMigration, linkedSavingsMigration, adminMigration, adminActivityMigration].includes(name)) continue; // Test each upgrade with existing data.
+   financeReadsMigration, savingsEmojiMigration, standardTypesMigration, privateWorkspacesMigration, linkedSavingsMigration, adminMigration, adminActivityMigration, habitMigration].includes(name)) continue; // Test each upgrade with existing data.
   try { await db.exec(await readFile(new URL(name, directory), 'utf8')); }
   catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
  }
@@ -1046,6 +1047,73 @@ test('IPO accounting on the complete application migration history', async (t) =
   const storedSession = (await db.query('SELECT session_started_at,last_activity_at FROM public.active_user_sessions WHERE user_id=$1',[admin])).rows[0];
   assert.deepEqual(adminActivity.last_login_at, storedSession.session_started_at);
   assert.equal('last_active_at' in adminActivity, false);
+  await db.exec(await readFile(new URL(habitMigration,directory),'utf8'));
+  const habit=randomUUID(), file=randomUUID();
+  const habitDay=await scalar("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text");
+  const config={kind:'boolean',target:1,unit:'',frequency:'daily',scheduleMode:'flexible',days:[1,2,3,4,5],monthDays:[1],quota:3,targets:{},pauses:[],workoutMetric:'none',workoutKind:'any'};
+  const details={name:'Private reading',description:'Personal note',emoji:'🌱',color:'#244c3b',priority:'normal',starts_on:habitDay,ends_on:null};
+  const update={status:'partial',value:0,partial:.75,note:'Private journal',mood:3,energy:4,difficulty:2};
+  const saveHabit=(id=habit,c=config,v=0)=>db.query('SELECT habit_tracker.save_habit($1,$2,$3,$4)',[id,JSON.stringify(details),JSON.stringify(c),v]);
+  const saveUpdate=(id=habit,v=0)=>db.query('SELECT habit_tracker.save_habit_update($1,$2,$3,$4)',[id,habitDay,JSON.stringify(update),v]);
+  await asUser(secondUser,secondSession);
+  await saveHabit();await saveUpdate();
+  await db.query('SELECT habit_tracker.save_habit_file($1,$2,$3,$4,$5,$6)',[file,habit,habitDay,'note.txt','text/plain','aGVsbG8=']);
+  assert.equal(await scalar('SELECT name FROM habit_tracker.habits WHERE id=$1',[habit]),details.name);
+  assert.equal(await scalar('SELECT data->>\'note\' FROM habit_tracker.habit_updates WHERE habit_id=$1',[habit]),update.note);
+  assert.equal(await scalar('SELECT content FROM habit_tracker.habit_files WHERE id=$1',[file]),'aGVsbG8=');
+  await assert.rejects(saveHabit(habit,config,0),/duplicate key/);
+  await assert.rejects(saveUpdate(habit,0),/another tab/);
+  await assert.rejects(saveUpdate(habit,null),/another tab/);
+  await assert.rejects(saveHabit(habit,config,null),/another tab/);
+  await assert.rejects(saveHabit(randomUUID(),{...config,target:-1}),/goal and schedule/);
+  await assert.rejects(db.query('UPDATE habit_tracker.habits SET name=\'Bypass\' WHERE id=$1',[habit]),/permission denied/);
+  await assert.rejects(db.query('SELECT habit_tracker.validate_habit_config($1)',[JSON.stringify(config)]),/permission denied/);
+  await assert.rejects(db.query('SELECT habit_tracker.save_habit_file($1,$2,$3,$4,$5,$6)',[randomUUID(),habit,habitDay,'x.html','text/html','aGVsbG8=']),/check constraint/);
+  await assert.rejects(db.query('SELECT habit_tracker.save_habit_file($1,$2,$3,$4,$5,$6)',[randomUUID(),habit,habitDay,'large.txt','text/plain','a'.repeat(2796205)]),/under 2 MB/);
+  for(let i=0;i<7;i++)await db.query('SELECT habit_tracker.save_habit_file($1,$2,$3,$4,$5,$6)',[randomUUID(),habit,habitDay,'note.txt','text/plain','aGVsbG8=']);
+  await assert.rejects(db.query('SELECT habit_tracker.save_habit_file($1,$2,$3,$4,$5,$6)',[randomUUID(),habit,habitDay,'ninth.txt','text/plain','aGVsbG8=']),/eight attachments/);
+  await asUser(secondUser,randomUUID());
+  assert.equal(Number(await scalar('SELECT count(*) FROM habit_tracker.habits')),0);
+  await assert.rejects(saveUpdate(habit,1),/session/);
+  await asUser(secondUser,secondSession);
+  const outsider=randomUUID(), outsiderSession=randomUUID();
+  await db.exec('RESET ROLE');
+  await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',[outsider,'habit-outsider@example.test']);
+  await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[outsiderSession,outsider]);
+  await asUser(outsider,outsiderSession);
+  await openWorkspace();
+  for(const table of ['habits','habit_revisions','habit_updates','habit_files'])assert.equal(Number(await scalar(`SELECT count(*) FROM habit_tracker.${table}`)),0,table);
+  await assert.rejects(saveUpdate(),/unavailable/);
+  await assert.rejects(saveHabit(habit,config,1),/unavailable/);
+  await assert.rejects(db.query('SELECT habit_tracker.delete_habit_file($1)',[file]),/unavailable/);
+  await assert.rejects(db.query('SELECT habit_tracker.manage_habit($1,\'delete\',1)',[habit]),/unavailable/);
+  await assert.rejects(db.query('SELECT * FROM habit_tracker.platform_habit_counts()'),/Administrator access/);
+  await db.exec('RESET ROLE; SET ROLE anon');
+  await assert.rejects(db.query('SELECT * FROM habit_tracker.habits'),/permission denied/);
+  await assert.rejects(saveHabit(),/permission denied/);
+  await asUser(admin,adminSession);
+  assert.deepEqual(Object.keys((await db.query('SELECT * FROM habit_tracker.platform_habit_counts() WHERE user_id=$1',[secondUser])).rows[0]),['user_id','habit_count']);
+  assert.equal(Number(await scalar('SELECT habit_count FROM habit_tracker.platform_habit_counts() WHERE user_id=$1',[secondUser])),1);
+  for(const table of ['habits','habit_revisions','habit_updates','habit_files'])assert.equal(Number(await scalar(`SELECT count(*) FROM habit_tracker.${table}`)),0,table);
+  await assert.rejects(saveHabit(),/personal account/);
+  await db.query('SELECT public.set_platform_user_suspension($1,true)',[secondUser]);
+  await asUser(secondUser,secondSession);
+  assert.equal(Number(await scalar('SELECT count(*) FROM habit_tracker.habits')),0);
+  await assert.rejects(saveUpdate(habit,1),/session/);
+  await asUser(admin,adminSession);
+  await db.query('SELECT public.set_platform_user_suspension($1,false)',[secondUser]);
+  await asUser(secondUser,secondSession);
+  await saveHabit(habit,config,1);
+  assert.equal(Number(await scalar('SELECT version FROM habit_tracker.habits WHERE id=$1',[habit])),2);
+  await assert.rejects(db.query('SELECT habit_tracker.manage_habit($1,\'delete\',2)',[habit]),/Archive/);
+  await db.query('SELECT habit_tracker.manage_habit($1,\'archive\',2)',[habit]);
+  assert.equal(Number(await scalar('SELECT count(*) FROM habit_tracker.habit_updates WHERE habit_id=$1',[habit])),1);
+  await assert.rejects(saveUpdate(habit,1),/unavailable/);
+  await db.query('SELECT habit_tracker.manage_habit($1,\'delete\',3)',[habit]);
+  assert.equal(Number(await scalar('SELECT count(*) FROM habit_tracker.habit_files WHERE habit_id=$1',[habit])),0);
+  assert.equal(Number(await scalar('SELECT count(*) FROM habit_tracker.habit_updates WHERE habit_id=$1',[habit])),0);
+  // A deleted account also cascades through the separate schema.
+  await saveHabit();
   await asUser(admin,adminSession);
   await assert.rejects(db.query('SELECT public.set_platform_user_suspension($1,true)',[admin]), /own account/);
   await db.query('SELECT public.set_platform_user_suspension($1,true)',[secondUser]);
@@ -1057,5 +1125,6 @@ test('IPO accounting on the complete application migration history', async (t) =
   await db.exec('RESET ROLE');
   assert.equal(Number(await scalar('SELECT count(*) FROM auth.users WHERE id=$1',[secondUser])),0);
   assert.equal(Number(await scalar('SELECT count(*) FROM public.transactions WHERE user_id=$1',[secondUser])),0);
+  assert.equal(Number(await scalar('SELECT count(*) FROM habit_tracker.habits WHERE user_id=$1',[secondUser])),0);
  });
 });

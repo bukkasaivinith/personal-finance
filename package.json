@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "test:athlete": "node --test tests/athlete-*.test.mjs",
+    "test:habits": "node --test tests/habits.test.mjs",
     "test:ipo": "node --test tests/ipo-*.test.mjs",
     "test:routing": "node --test tests/routing-security.test.mjs",
     "test:browser": "node --test tests/finance-browser.test.mjs"

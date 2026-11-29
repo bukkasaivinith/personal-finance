@@ -312,7 +312,7 @@ test('Personal Financing starts expanded and can collapse and expand on desktop 
   await sidebar.getByRole('button', { name: 'Collapse Personal Financing', exact: true }).click();
   assert.equal(await page.locator('#finance-navigation').isVisible(), false);
   await page.setViewportSize({ width: 390, height: 844 });
-  assert.deepEqual(await page.locator('.mobile-nav a').allTextContents(), ['Dashboard', 'Personal Financing', 'Investments', 'Athlete Hub']);
+  assert.deepEqual(await page.locator('.mobile-nav a').allTextContents(), ['Dashboard', 'Personal Financing', 'Investments', 'Athlete Hub', 'Habits']);
   await page.getByRole('button', { name: 'Open menu', exact: true }).click();
   await openFinancePage(page, 'Accounts');
   await waitForHeading(page, 'Accounts');
@@ -341,6 +341,10 @@ test('administrator manages users and views only transaction and category counts
       { id: fixtureId, email: user.email, is_suspended: false, deleted_at: null },
       ...deleted ? [] : [{ id: otherId, email: 'member@example.test', is_suspended: suspended, deleted_at: null }],
     ]);
+    if (name === 'platform_habit_counts') {
+      assert.equal(route.request().headers()['content-profile'],'habit_tracker');
+      return json([{user_id:fixtureId,habit_count:0},{user_id:otherId,habit_count:4}]);
+    }
     if (name === 'list_platform_user_counts') return json([{ user_id: fixtureId, transaction_count: 0, category_count: 0, last_login_at: null }, { user_id: otherId, transaction_count: 17, category_count: 4,
       last_login_at: '2026-11-29T10:00:00Z' }]);
     if (name === 'set_platform_user_suspension' || name === 'delete_platform_user') {
@@ -368,6 +372,8 @@ test('administrator manages users and views only transaction and category counts
   await waitForHeading(page, 'Analysis');
   assert.equal(await page.getByText('17', { exact: true }).count(), 2);
   const member = page.locator('.admin-user-row').filter({ hasText: 'member@example.test' });
+  assert.equal(await member.locator('.admin-user-counts > span').filter({hasText:'Habits'}).getByText('4',{exact:true}).count(),1);
+  assert.equal(await page.locator('.metric-card').filter({hasText:'Habits'}).getByText('4',{exact:true}).count(),1);
   assert.equal(await member.locator('time').nth(0).getAttribute('datetime'), '2026-11-29T10:00:00Z');
   assert.equal(await member.locator('time').count(), 1);
   assert.match(await member.locator('time').nth(0).textContent(), /3:30 pm IST$/i);
@@ -1294,4 +1300,144 @@ test('a savings account emoji can be added, changed, and removed across reloads'
   await page.reload();
   await account.waitFor();
   assert.equal(await account.locator('.savings-emoji').count(), 0);
+});
+
+
+test('Habit Tracker creates private habits, autosaves updates, preserves archives and exports', {timeout:120000}, async(t)=>{
+  const {browser,origin}=await startFixture(t);
+  const {page}=await newPage(browser);
+  const habits=[], revisions=[], updates=[], files=[];
+  let rejected=true, schemaPending=true;
+  await page.route('**/rest/v1/**',async route=>{
+    const req=route.request(), url=new URL(req.url()), name=url.pathname.split('/').at(-1);
+    const schema=req.headers()['accept-profile'] ?? req.headers()['content-profile'];
+    if(schema!=='habit_tracker')return route.fallback();
+    const json=(value,status=200)=>route.fulfill({status,json:value,headers:{'access-control-allow-origin':'*'}});
+    if(schemaPending)return json({code:'PGRST106',message:'Schema is not exposed'},406);
+    if(req.method()==='GET'){
+      assert.equal(schema,'habit_tracker');
+      if(name==='habits')return json(habits);
+      if(name==='habit_revisions')return json(revisions);
+      if(name==='habit_updates')return json(updates);
+      if(name==='habit_files')return json(url.searchParams.get('select')==='content'?files.find(file=>file.id===url.searchParams.get('id')?.slice(3)):files);
+    }
+    if(name==='habit_workout_activity')return json([]);
+    const p=req.postDataJSON();
+    if(name==='save_habit'){
+      if(rejected)return json({code:'42501',message:'Rejected'},403);
+      const found=habits.find(h=>h.id===p.p_id);
+      if(found)Object.assign(found,p.p_details,{version:found.version+1});
+      else habits.push({...p.p_details,id:p.p_id,user_id:fixtureId,version:1,archived_on:null});
+      revisions.push({habit_id:p.p_id,effective_on:p.p_details.starts_on,config:p.p_config});
+      return json(habits.at(-1));
+    }
+    if(name==='save_habit_update'){
+      if(rejected)return json({code:'42501',message:'Rejected'},403);
+      let u=updates.find(u=>u.habit_id===p.p_habit_id && u.day===p.p_day);
+      assert.equal(p.p_version,u?.version ?? 0);
+      if(!u){u={habit_id:p.p_habit_id,day:p.p_day,version:0};updates.push(u);}
+      Object.assign(u,{data:p.p_data,version:u.version+1});return json(u);
+    }
+    if(name==='save_habit_file'){files.push({id:p.p_id,habit_id:p.p_habit_id,day:p.p_day,name:p.p_name,mime:p.p_mime,content:p.p_content});return json(null);}
+    if(name==='manage_habit'){
+      const h=habits.find(h=>h.id===p.p_id);assert.equal(h.version,p.p_version);
+      if(p.p_action==='delete'){habits.splice(habits.indexOf(h),1);updates.splice(0);revisions.splice(0);files.splice(0);}
+      else {h.archived_on=p.p_action==='archive'?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date()):null;h.version++;}
+      return json(null);
+    }
+    return route.fallback();
+  });
+  await page.goto(origin+'/habits');await signIn(page);
+  await page.getByRole('alert').filter({hasText:'API schema setup is pending'}).waitFor();
+  assert.equal(await page.locator('.habit-metrics').count(),0);
+  schemaPending=false;await page.getByRole('button',{name:'Try again',exact:true}).click();
+  await page.getByRole('heading',{name:'Start with one small habit'}).waitFor();
+  assert.equal(await page.locator('#habit-navigation').isVisible(),true);
+  await page.locator('.habit-tabs').getByRole('link',{name:'New habit',exact:true}).click();
+  await page.getByLabel('Habit name',{exact:true}).fill('Evening reading');
+  await page.getByRole('button',{name:'Create habit',exact:true}).click();
+  await page.getByRole('alert').filter({hasText:'unavailable for your account'}).waitFor();
+  assert.equal(habits.length,0);rejected=false;
+  await page.getByRole('button',{name:'Create habit',exact:true}).click();
+  await page.locator('.habit-library-row').filter({hasText:'Evening reading'}).waitFor();
+  assert.equal(revisions[0].config.scheduleMode,'flexible');
+  await page.reload();await page.locator('.habit-library-row').filter({hasText:'Evening reading'}).waitFor();
+  await page.getByRole('button',{name:'Edit Evening reading',exact:true}).click();
+  await page.getByLabel('Description Optional').fill('A few pages after dinner');
+  await page.getByRole('button',{name:'Save changes',exact:true}).click();
+  await page.getByText('A few pages after dinner',{exact:true}).waitFor();
+  await page.reload();await page.getByText('A few pages after dinner',{exact:true}).waitFor();
+  if(process.env.HABIT_SCREENSHOTS)await page.screenshot({path:resolve('.habit-preview-desktop.png'),fullPage:true});
+  await page.getByRole('link',{name:'Daily check-in',exact:true}).click();
+  const daily=page.locator('.habit-daily-card');
+  await daily.getByRole('button',{name:'75%',exact:true}).click();
+  await daily.getByText('Saved',{exact:true}).waitFor();
+  assert.equal(updates[0].data.partial,.75);
+  await page.reload();await daily.getByRole('button',{name:'75%',exact:true}).waitFor();
+  assert.equal(await daily.getByRole('button',{name:'75%',exact:true}).getAttribute('aria-pressed'),'true');
+  rejected=true;await daily.getByRole('button',{name:'Done',exact:true}).click();
+  await daily.getByRole('alert').waitFor();assert.equal(updates[0].data.status,'partial');
+  await page.locator('.habit-tabs').getByRole('link',{name:'Dashboard',exact:true}).click();
+  await page.getByRole('dialog',{name:'Your update is not saved yet'}).waitFor();
+  await page.getByRole('button',{name:'Stay here',exact:true}).click();
+  rejected=false;await daily.getByRole('button',{name:'Retry save',exact:true}).click();
+  await daily.getByText('Saved',{exact:true}).waitFor();assert.equal(updates[0].data.status,'done');
+  await daily.getByText('Attachments',{exact:false}).click();
+  await daily.locator('input[type=file]').setInputFiles({name:'habit-note.txt',mimeType:'text/plain',buffer:Buffer.from('Private attachment')});
+  await daily.getByText('habit-note.txt',{exact:true}).waitFor();
+  const attachment=page.waitForEvent('download');await daily.getByRole('button',{name:'Download habit-note.txt',exact:true}).click();
+  assert.equal((await attachment).suggestedFilename(),'habit-note.txt');
+  await page.locator('.habit-tabs').getByRole('link',{name:'Progress',exact:true}).click();
+  await page.getByRole('heading',{name:'Your rhythm',exact:true}).waitFor();
+  const date=page.locator('.habit-date.is-today');await date.hover();
+  await page.locator('.habit-day-detail').getByText('Completed · 100%',{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(process.env.HABIT_SCREENSHOTS)await page.screenshot({path:resolve('.habit-preview-mobile.png'),fullPage:true});
+  await page.locator('.habit-tabs').getByRole('link',{name:'Dashboard',exact:true}).click();
+  await page.getByRole('button',{name:'Archive Evening reading',exact:true}).click();
+  await page.getByRole('button',{name:'Archives',exact:true}).click();
+  await page.locator('.habit-library-row').filter({hasText:'Evening reading'}).waitFor();
+  await page.reload();await page.getByRole('button',{name:'Archives',exact:true}).click();
+  await page.locator('.habit-library-row').filter({hasText:'Evening reading'}).waitFor();
+  assert.equal(updates.length,1);
+  await page.locator('.habit-tabs').getByRole('link',{name:'Daily Updates',exact:true}).click();
+  await page.getByLabel('Include archived history',{exact:true}).check();
+  await daily.getByText('Archived history · read only',{exact:true}).waitFor();
+  assert.equal(await daily.getByRole('button',{name:'Done',exact:true}).isDisabled(),true);
+  await daily.getByText('Attachments',{exact:false}).click();
+  assert.equal(await daily.getByRole('button',{name:'Download habit-note.txt',exact:true}).isEnabled(),true);
+  await page.goto(origin+'/settings');await page.getByText('Habit Tracker data',{exact:true}).waitFor();
+  const exporting=page.locator('.settings-card').filter({hasText:'Habit Tracker data'});
+  const downloading=page.waitForEvent('download');await exporting.getByRole('button',{name:'CSV',exact:true}).click();
+  assert.match((await downloading).suggestedFilename(),/^habit-tracker-.*\.csv$/);
+  await page.goto(origin+'/habits');await page.getByRole('button',{name:'Archives',exact:true}).click();
+  await page.getByRole('button',{name:'Permanently delete Evening reading',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Permanently delete habit'});
+  await dialog.getByLabel('Habit name',{exact:true}).fill('Evening reading');
+  await dialog.getByRole('button',{name:'Delete permanently',exact:true}).click();
+  await page.getByText('No archived habits',{exact:true}).waitFor();
+  await page.reload();assert.equal(habits.length,0);
+  await page.setViewportSize({width:1280,height:800});
+  await page.locator('.habit-tabs').getByRole('link',{name:'New habit',exact:true}).click();
+  await page.getByLabel('Habit name',{exact:true}).fill('Drink water');
+  await page.getByRole('combobox',{name:'Goal type',exact:true}).click();
+  await page.getByRole('option',{name:'Reach a target',exact:true}).click();
+  await page.getByLabel('Target',{exact:true}).fill('5');
+  await page.getByLabel('Unit',{exact:true}).fill('glasses');
+  await page.getByRole('combobox',{name:'Repeat',exact:true}).click();
+  await page.getByRole('option',{name:'Weekly target',exact:true}).click();
+  assert.match(await page.getByRole('combobox',{name:'Schedule',exact:true}).textContent(),/Any days/);
+  await page.getByRole('combobox',{name:'Schedule',exact:true}).click();
+  await page.getByRole('option',{name:'Choose scheduled days',exact:true}).click();
+  await page.getByText('Scheduled weekdays',{exact:true}).waitFor();
+  await page.getByRole('combobox',{name:'Schedule',exact:true}).click();
+  await page.getByRole('option',{name:'Any days until the target is reached',exact:true}).click();
+  await page.getByRole('button',{name:'Create habit',exact:true}).click();
+  await page.locator('.habit-library-row').filter({hasText:'Drink water'}).waitFor();
+  await page.getByRole('link',{name:'Daily check-in',exact:true}).click();
+  await page.getByLabel('Manual amount (glasses)',{exact:true}).fill('2');
+  await daily.getByText('Saved',{exact:true}).waitFor();
+  await daily.getByText('3 glasses remaining',{exact:true}).waitFor();
+  await page.reload();assert.equal(await page.getByLabel('Manual amount (glasses)',{exact:true}).inputValue(),'2');
 });

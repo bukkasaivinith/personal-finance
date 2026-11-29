@@ -2,6 +2,7 @@
 .admin-workspace .topbar .secondary-button { display: inline-flex; align-items: center; gap: 8px; }
 .admin-role { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; padding: 12px; border-top: 1px solid var(--line); }
 .admin-workspace .admin-user-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.admin-workspace .metrics-grid.two { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .admin-workspace .metric-value, .admin-workspace .metric-foot { display: block; }
 .admin-list-head { display: flex; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; }
 .admin-user-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 0; border-bottom: 1px solid var(--line); }
@@ -45,6 +46,7 @@
   .admin-sidebar .side-link { width: auto; }
 }
 @media (max-width: 600px) {
+  .admin-workspace .metrics-grid.two { grid-template-columns: 1fr; }
   .admin-workspace .admin-user-metrics { grid-template-columns: 1fr; }
   .admin-user-row { align-items: flex-start; flex-direction: column; gap: 16px; }
   .admin-user-counts { width: 100%; justify-content: flex-start; padding-left: 54px; }
