@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useMatches, useNavigate } from 'react-router';
-import { ChevronDown, IndianRupee, LogOut, Menu, MoreHorizontal, Plus, Settings, Wallet, X } from 'lucide-react';
+import { ChevronDown, Home, IndianRupee, LogOut, Menu, MoreHorizontal, Plus, Settings, Wallet, X } from 'lucide-react';
 import '@/components/finance-navigation.css';
 import { signOut } from '@/lib/auth-api';
 import { AddAccountModal, AddTransactionModal, EditAccountModal } from '@/components/finance-forms';
@@ -98,7 +98,7 @@ export default function App() {
   const showsAccountBalances = activeView === 'overview' || activeView === 'accounts';
   const scope = showsAccountBalances ? 'ledger' : activeView === 'transactions' || activeView === 'analytics' || activeView === 'investments' || activeView === 'recurring' || activeView === 'setup' ? activeView : 'forms';
   const isAthletePage = activeView === 'athlete' || activeView === 'athlete-activity';
-  const needsForms = !isAthletePage && activeView !== 'savings' && activeView !== 'ipo-demats';
+  const needsForms = !isAthletePage && activeView !== 'savings' && activeView !== 'ipo-demats' && activeView !== 'main-dashboard';
   const finance = useFinanceData(needsForms ? activeOwnerId : null, scope);
   const data = finance.data ?? emptyFinance;
   const { accounts, transactions, categories, standardTypes, recurringEntries, investments, investmentTypes } = data;
@@ -149,7 +149,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!activeOwnerId || (needsForms && !finance.data) || recurringChecked) return;
+    if (!activeOwnerId || activeView === 'main-dashboard' || (needsForms && !finance.data) || recurringChecked) return;
     setRecurringChecked(true);
     void actions.processDueRecurringEntries()
       .then((generated) => { if (generated) showToast(`${generated} due recurring ${generated === 1 ? 'entry was' : 'entries were'} added.`); })
@@ -157,7 +157,7 @@ export default function App() {
         // A recurring rule is optional. The Recurring page gives the user a
         // visible retry button if processing is temporarily unavailable.
       });
-  }, [actions, activeOwnerId, finance.data, needsForms, recurringChecked]);
+  }, [actions, activeOwnerId, activeView, finance.data, needsForms, recurringChecked]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -301,6 +301,8 @@ export default function App() {
             onNavigate={navigate}
           />
         );
+      case 'main-dashboard':
+        return <section className="surface-card"><div className="empty-panel"><i className="metric-icon" aria-hidden="true"><Home size={20} /></i><h2>This feature is yet to come.</h2></div></section>;
       case 'transactions':
         return (
           <TransactionsView
@@ -397,6 +399,7 @@ export default function App() {
             <X size={18} />
           </button>
           <div className="primary-sections">
+            <Link className={`side-link ${activeView === 'main-dashboard' ? 'active' : ''}`} to={viewPaths['main-dashboard']} aria-current={activeView === 'main-dashboard' ? 'page' : undefined} onClick={() => setMobileMenuOpen(false)}><Home size={17} />Dashboard</Link>
             <div className="finance-section-heading">
               <Link className={`side-link ${workspaceNavigation.some((item) => item.id === activeView) ? 'active' : ''}`} to={viewPaths.overview} onClick={() => setMobileMenuOpen(false)}><Wallet size={17} />Personal Financing</Link>
               <button className="finance-expand-button" type="button" aria-label={financeExpanded ? 'Collapse Personal Financing' : 'Expand Personal Financing'} aria-expanded={financeExpanded} aria-controls="finance-navigation" onClick={() => setFinanceExpanded((current) => !current)}><ChevronDown size={16} /></button>
@@ -431,7 +434,7 @@ export default function App() {
             <div className="eyebrow">{pageCopy[activeView].eyebrow}</div>
             <h1>{pageCopy[activeView].title}</h1>
           </div>
-          {activeView !== 'transactions' && !isAthletePage && activeView !== 'savings' ? (
+          {activeView !== 'transactions' && activeView !== 'main-dashboard' && !isAthletePage && activeView !== 'savings' ? (
             <div className="top-actions">
               <button className={`primary-button header-action${isIpoApplicationPage ? ' ipo-header-action' : ''}`} type="button" onClick={() => setModal(isIpoApplicationPage ? 'ipo' : isIpoDemats ? 'ipo-demat' : 'transaction')}>
                 <span className="header-action-icon" aria-hidden="true">
@@ -464,7 +467,7 @@ export default function App() {
       </main>
 
       <nav className="mobile-nav" aria-label="Primary">
-        {[{ id: 'overview' as const, label: 'Personal Financing', icon: Wallet }, ...manageNavigation].map((item) => (
+        {[{ id: 'main-dashboard' as const, label: 'Dashboard', icon: Home }, { id: 'overview' as const, label: 'Personal Financing', icon: Wallet }, ...manageNavigation].map((item) => (
           <Link key={item.id} to={viewPaths[item.id]} className={primaryView === item.id ? 'active' : ''}
             aria-current={activeView === item.id ? 'page' : undefined} onClick={() => setMobileMenuOpen(false)}
           >

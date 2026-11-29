@@ -261,7 +261,7 @@ async function openFinancePage(page, name) {
   const sidebar = page.locator('.sidebar');
   const expand = sidebar.getByRole('button', { name: 'Expand Personal Financing', exact: true });
   if (await expand.isVisible()) await expand.click();
-  await sidebar.getByRole('link', { name, exact: true }).click();
+  await sidebar.locator('#finance-navigation').getByRole('link', { name, exact: true }).click();
 }
 async function signIn(page, email = user.email, reopenPage = true) {
   const requestedUrl = page.url();
@@ -298,7 +298,7 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
 
 test('Personal Financing starts expanded and can collapse and expand on desktop and mobile', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
-  const { page } = await newPage(browser);
+  const { page, rpcPaths } = await newPage(browser);
   await page.goto(origin + '/transactions');
   await signIn(page);
   await waitForHeading(page, 'Transactions');
@@ -312,12 +312,18 @@ test('Personal Financing starts expanded and can collapse and expand on desktop 
   await sidebar.getByRole('button', { name: 'Collapse Personal Financing', exact: true }).click();
   assert.equal(await page.locator('#finance-navigation').isVisible(), false);
   await page.setViewportSize({ width: 390, height: 844 });
-  assert.deepEqual(await page.locator('.mobile-nav a').allTextContents(), ['Personal Financing', 'Investments', 'Athlete Hub']);
+  assert.deepEqual(await page.locator('.mobile-nav a').allTextContents(), ['Dashboard', 'Personal Financing', 'Investments', 'Athlete Hub']);
   await page.getByRole('button', { name: 'Open menu', exact: true }).click();
   await openFinancePage(page, 'Accounts');
   await waitForHeading(page, 'Accounts');
   assert.equal(await sidebar.isVisible(), false);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.locator('.mobile-nav').getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await page.getByRole('heading', { name: 'This feature is yet to come.', exact: true }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/dashboard');
+  await page.reload();
+  await page.getByRole('heading', { name: 'This feature is yet to come.', exact: true }).waitFor();
+  assert.ok(!rpcPaths.some(([name, path]) => path === '/dashboard' && name === 'get_finance_transaction_page'));
 });
 
 test('administrator manages users and views only transaction and category counts', { timeout: 120000 }, async (t) => {

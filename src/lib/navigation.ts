@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 export const viewPaths = {
+  'main-dashboard': '/dashboard',
   overview: '/',
   transactions: '/transactions',
   accounts: '/accounts',
@@ -63,6 +64,7 @@ export const manageNavigation: NavItem[] = [
 ];
 
 export const pageCopy: Record<View, { title: string; eyebrow: string }> = {
+  'main-dashboard': { title: 'Dashboard', eyebrow: todayLabel },
   overview: { title: 'Dashboard', eyebrow: todayLabel },
   transactions: { title: 'Transactions', eyebrow: 'Income, expenses and transfers' },
   accounts: { title: 'Accounts', eyebrow: 'Balances across your money' },

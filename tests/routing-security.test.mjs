@@ -17,6 +17,7 @@ const { viewPaths, financePageRoutes, mobilePath, browserConfig, publicApiError,
 
 test('the route map covers every page with a distinct exact URL', () => {
   assert.deepEqual(viewPaths, {
+    'main-dashboard': '/dashboard',
     overview: '/', transactions: '/transactions', accounts: '/accounts', savings: '/savings',
     analytics: '/analytics', goals: '/goals', recurring: '/recurring', investments: '/investments',
     'ipo-portfolio': '/investments/ipo', 'ipo-demats': '/investments/ipo/demats',
