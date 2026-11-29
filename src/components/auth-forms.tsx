@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import { ArrowRight, Eye, EyeOff, IndianRupee, Loader2, ShieldCheck } from 'lucide-react';
 import { PASSWORD_MIN_LENGTH, PROFILE_NAME_MAX_LENGTH, createAccount, isValidEmail, isValidProfileName, saveCurrentFinanceProfileName, sendPasswordReset, signIn, updatePassword, type PasswordRecoverySession } from '@/lib/auth-api';
 
@@ -18,8 +19,24 @@ function PasswordInput({ id, label, value, onChange, placeholder, autoComplete, 
 function Footer() { return <p className="auth-footer"><ShieldCheck size={16} /> Your personal finances, securely in one place.</p>; }
 
 export function SignInForm({ notice, onForgot, onCreateAccount }: { notice: string; onForgot: () => void; onCreateAccount: () => void }) {
+  const navigate = useNavigate();
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [error, setError] = useState(''); const [loading, setLoading] = useState(false);
-  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (loading) return; const value = email.trim(); if (!isValidEmail(value)) { setError('Enter a valid email address.'); return; } if (!password) { setError('Enter your password.'); return; } setLoading(true); setError(''); try { await signIn(value, password); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Sign in failed. Please try again.'); setPassword(''); } finally { setLoading(false); } };
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (loading) return;
+    const value = email.trim();
+    if (!isValidEmail(value)) { setError('Enter a valid email address.'); return; }
+    if (!password) { setError('Enter your password.'); return; }
+    setLoading(true);
+    setError('');
+    try {
+      await signIn(value, password);
+      void navigate('/', { replace: true });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Sign in failed. Please try again.');
+      setPassword('');
+    } finally { setLoading(false); }
+  };
   return <AuthShell>
     <Brand />
     <div className="auth-heading"><h1>Welcome back</h1><p>Sign in to access your personal financial workspace.</p></div>

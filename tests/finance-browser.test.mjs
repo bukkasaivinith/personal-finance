@@ -257,11 +257,33 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
 }
 
 const waitForHeading = (page, name) => page.getByRole('heading', { name, exact: true }).first().waitFor();
-async function signIn(page, email = user.email) {
+async function signIn(page, email = user.email, reopenPage = true) {
+  const requestedUrl = page.url();
   await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill('fixture-password-do-not-use');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  if (email === 'limited@example.test') return;
+  await page.waitForURL((url) => url.pathname === '/');
+  if (reopenPage && new URL(requestedUrl).pathname !== '/') await page.goto(requestedUrl);
 }
+
+test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page } = await newPage(browser);
+  for (const path of ['/transactions', '/analytics', '/mobile']) {
+    await page.goto(origin + path);
+    await waitForHeading(page, 'Welcome back');
+    await signIn(page, user.email, false);
+    await waitForHeading(page, 'Dashboard');
+    assert.equal(new URL(page.url()).pathname, '/');
+    await page.locator('.sidebar').getByRole('link', { name: 'Transactions', exact: true }).click();
+    await waitForHeading(page, 'Transactions');
+    await page.reload();
+    await waitForHeading(page, 'Transactions');
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await waitForHeading(page, 'Welcome back');
+  }
+});
 
 test('administrator manages users and views only transaction and category counts', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
@@ -329,7 +351,7 @@ test('production build opens protected routes, preserves history, clears sign-ou
   await waitForHeading(page, 'Transactions');
   await page.getByText('Fixture <draft> & tea').first().waitFor();
   assert.ok(rpcCalls.includes('get_finance_transaction_page'));
-  assert.ok(!rpcCalls.includes('get_finance_savings_summary'));
+  assert.ok(!rpcPaths.some(([name, path]) => name === 'get_finance_savings_summary' && path === '/transactions'));
   assert.equal(await page.locator('draft').count(), 0);
 
   await page.locator('.sidebar').getByRole('link', { name: 'Analytics', exact: true }).click();
