@@ -110,11 +110,12 @@ export default function App() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [collapsedSection, setCollapsedSection] = useState<'finance' | 'habits' | null>(null);
-  const financeExpanded = isFinancePage && collapsedSection !== 'finance';
-  const habitsExpanded = isHabitPage && collapsedSection !== 'habits';
   const primaryView = isFinancePage ? 'overview'
     : isHabitPage ? 'habits' : isIpoApplicationPage || isIpoDemats ? 'investments' : activeView === 'athlete-activity' ? 'athlete' : activeView;
+  const defaultExpandedSection = isFinancePage ? 'overview' : isHabitPage ? 'habits' : null;
+  const [expandedSection, setExpandedSection] = useState(defaultExpandedSection);
+  const financeExpanded = expandedSection === 'overview';
+  const habitsExpanded = expandedSection === 'habits';
   const [toast, setToast] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<'all' | TransactionKind>('all');
@@ -125,7 +126,7 @@ export default function App() {
   const selectedMonth = monthOptions[0];
 
   useEffect(() => { setRecurringChecked(false); }, [activeOwnerId]);
-  useEffect(() => { setCollapsedSection(null); }, [isFinancePage, isHabitPage]);
+  useEffect(() => { setExpandedSection(defaultExpandedSection); }, [defaultExpandedSection, primaryView]);
 
   const usableAccounts = useMemo(() => accounts.filter(isUsable), [accounts]);
   const usableCategories = useMemo(() => categories.filter(isUsable), [categories]);
@@ -416,20 +417,38 @@ export default function App() {
           <div className="primary-sections">
             <Link className={`side-link ${activeView === 'main-dashboard' ? 'active' : ''}`} to={viewPaths['main-dashboard']} aria-current={activeView === 'main-dashboard' ? 'page' : undefined} onClick={() => setMobileMenuOpen(false)}><Home size={17} />Dashboard</Link>
             <div className="finance-section-heading">
-              <Link className={`side-link ${isFinancePage ? 'active' : ''}`} to={viewPaths.overview} onClick={() => { setCollapsedSection(null); setMobileMenuOpen(false); }}><Wallet size={17} />Personal Financing</Link>
-              {isFinancePage && (
-                <button className="finance-expand-button" type="button" aria-label={financeExpanded ? 'Collapse Personal Financing' : 'Expand Personal Financing'} aria-expanded={financeExpanded} aria-controls="finance-navigation" onClick={() => setCollapsedSection(financeExpanded ? 'finance' : null)}><ChevronDown size={16} /></button>
-              )}
+              <Link
+                className={`side-link ${isFinancePage ? 'active' : ''}`}
+                to={viewPaths.overview}
+                onClick={() => { setExpandedSection('overview'); setMobileMenuOpen(false); }}
+              ><Wallet size={17} />Personal Financing</Link>
+              <button
+                className="finance-expand-button"
+                type="button"
+                aria-label={financeExpanded ? 'Collapse Personal Financing' : 'Expand Personal Financing'}
+                aria-expanded={financeExpanded}
+                aria-controls="finance-navigation"
+                onClick={() => setExpandedSection((section) => section === 'overview' ? null : 'overview')}
+              ><ChevronDown size={16} aria-hidden="true" /></button>
             </div>
             <div id="finance-navigation" className="finance-subnavigation" hidden={!financeExpanded}>
               <NavigationGroup label="Personal Financing pages" items={workspaceNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
             </div>
             <NavigationGroup label="Main sections" items={manageNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
             <div className="finance-section-heading">
-              <Link className={`side-link ${isHabitPage ? 'active' : ''}`} to={viewPaths.habits} onClick={() => { setCollapsedSection(null); setMobileMenuOpen(false); }}><ListChecks size={17} />Habit Tracker</Link>
-              {isHabitPage && (
-                <button className="finance-expand-button" type="button" aria-label={habitsExpanded ? 'Collapse Habit Tracker' : 'Expand Habit Tracker'} aria-expanded={habitsExpanded} aria-controls="habit-navigation" onClick={() => setCollapsedSection(habitsExpanded ? 'habits' : null)}><ChevronDown size={16} /></button>
-              )}
+              <Link
+                className={`side-link ${isHabitPage ? 'active' : ''}`}
+                to={viewPaths.habits}
+                onClick={() => { setExpandedSection('habits'); setMobileMenuOpen(false); }}
+              ><ListChecks size={17} />Habit Tracker</Link>
+              <button
+                className="finance-expand-button"
+                type="button"
+                aria-label={habitsExpanded ? 'Collapse Habit Tracker' : 'Expand Habit Tracker'}
+                aria-expanded={habitsExpanded}
+                aria-controls="habit-navigation"
+                onClick={() => setExpandedSection((section) => section === 'habits' ? null : 'habits')}
+              ><ChevronDown size={16} aria-hidden="true" /></button>
             </div>
             <div id="habit-navigation" className="finance-subnavigation" hidden={!habitsExpanded}>
               <NavigationGroup label="Habit Tracker pages" items={habitNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />

@@ -296,7 +296,7 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
   }
 });
 
-test('Personal Financing and Habit Tracker expand only in their own sections on desktop and mobile', { timeout: 120000 }, async (t) => {
+test('sidebar sections open automatically on entry and can be expanded from other pages', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const { page, rpcPaths } = await newPage(browser);
   await page.goto(origin + '/transactions');
@@ -305,6 +305,13 @@ test('Personal Financing and Habit Tracker expand only in their own sections on 
   const sidebar = page.locator('.sidebar');
   const financePages = sidebar.locator('#finance-navigation');
   const habitPages = sidebar.locator('#habit-navigation');
+  await financePages.waitFor();
+  assert.equal(await habitPages.isVisible(), false);
+  await sidebar.getByRole('button', { name: 'Expand Habit Tracker', exact: true }).click();
+  await habitPages.waitFor();
+  assert.equal(new URL(page.url()).pathname, '/transactions');
+  assert.equal(await financePages.isVisible(), false);
+  await sidebar.getByRole('button', { name: 'Expand Personal Financing', exact: true }).click();
   await financePages.waitFor();
   assert.equal(await habitPages.isVisible(), false);
   await sidebar.getByRole('link', { name: 'Personal Financing', exact: true }).click();
@@ -330,10 +337,9 @@ test('Personal Financing and Habit Tracker expand only in their own sections on 
   await page.getByRole('button', { name: 'Open menu', exact: true }).click();
   await habitPages.waitFor();
   assert.equal(await financePages.isVisible(), false);
-  await sidebar.getByRole('link', { name: 'Personal Financing', exact: true }).click();
-  await page.waitForURL((url) => url.pathname === '/');
-  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  await sidebar.getByRole('button', { name: 'Expand Personal Financing', exact: true }).click();
   await financePages.waitFor();
+  assert.equal(new URL(page.url()).pathname, '/habits');
   assert.equal(await habitPages.isVisible(), false);
   await openFinancePage(page, 'Accounts');
   await waitForHeading(page, 'Accounts');
@@ -345,6 +351,8 @@ test('Personal Financing and Habit Tracker expand only in their own sections on 
   await page.getByRole('button', { name: 'Open menu', exact: true }).click();
   assert.equal(await financePages.isVisible(), false);
   assert.equal(await habitPages.isVisible(), false);
+  assert.equal(await sidebar.getByRole('button', { name: 'Expand Personal Financing', exact: true }).isVisible(), true);
+  assert.equal(await sidebar.getByRole('button', { name: 'Expand Habit Tracker', exact: true }).isVisible(), true);
   await page.reload();
   await page.getByRole('heading', { name: 'This feature is yet to come.', exact: true }).waitFor();
   assert.ok(!rpcPaths.some(([name, path]) => path === '/dashboard' && name === 'get_finance_transaction_page'));
