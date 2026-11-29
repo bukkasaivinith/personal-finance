@@ -1,13 +1,16 @@
 import { Select } from '@/components/select';
+import { DatePicker } from '@/components/date-picker';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBlocker } from 'react-router';
-import { Check, Download, Paperclip, RotateCcw, SkipForward, Trash2 } from 'lucide-react';
+import { Check, Download, Paperclip, RotateCcw, SkipForward, Trash2, X } from 'lucide-react';
 import { deleteHabitFile, downloadHabitFile, saveHabitUpdate, uploadHabitFile } from '@/lib/habit-api';
 import { blankHabitUpdate, habitDay, habitToday, type Habit, type HabitData, type HabitUpdate, type HabitUpdateData } from '@/lib/habits';
 import { ModalShell } from '@/components/ui';
 
 function DailyHabit({habit,day,data,ownerId,onUpdate,onReload,onDirty}:{habit:Habit;day:string;data:HabitData;ownerId:string;onUpdate:(update:HabitUpdate)=>void;onReload:()=>Promise<void>;onDirty:(id:string,dirty:boolean)=>void}) {
   const result=habitDay(habit,day,data);
+  const simpleGoal = result.config.kind === 'boolean';
+  const limitGoal = result.config.kind === 'limit';
   const [draft,setDraft]=useState<HabitUpdateData>(()=>({...blankHabitUpdate,...result.entry?.data}));
   const [amountText,setAmountText]=useState(()=>result.entry && result.entry.data.status!=='pending'?String(result.entry.data.value):'');
   const [partialText,setPartialText]=useState(()=>result.entry?.data.status==='partial'?String(Math.round(result.entry.data.partial*100)):'');
@@ -26,7 +29,12 @@ function DailyHabit({habit,day,data,ownerId,onUpdate,onReload,onDirty}:{habit:Ha
     }catch(caught){if(mounted.current)setError(caught instanceof Error?caught.message:'Could not save this update.');}
     finally{running.current=false;if(mounted.current)setSaving(false);}
   }
-  function update(patch:Partial<HabitUpdateData>){const next={...draft,...patch};if(patch.status==='partial' && patch.partial!==undefined)setPartialText(String(Math.round(patch.partial*100)));if(patch.status==='pending'){setAmountText('');setPartialText('');}setDraft(next);setSaved(false);pending.current=next;onDirty(habit.id,true);void drain();}
+  function update(patch:Partial<HabitUpdateData>){
+    const next={...draft,...patch};
+    if (patch.status) setPartialText(patch.status === 'partial' ? String(Math.round(next.partial * 100)) : '');
+    if (patch.status === 'pending') setAmountText('');
+    setDraft(next);setSaved(false);pending.current=next;onDirty(habit.id,true);void drain();
+  }
   async function fileAction(action:()=>Promise<void>){setFileBusy(true);setError('');onDirty(habit.id,true);try{await action();await onReload();}catch(caught){setError(caught instanceof Error?caught.message:'Could not update the attachment.');}finally{setFileBusy(false);onDirty(habit.id,!!pending.current);}}
   const files=data.files.filter(file=>file.habit_id===habit.id && file.day===day);
   return <article className="surface-card habit-daily-card" style={{'--habit-color':habit.color} as React.CSSProperties}>
@@ -35,11 +43,50 @@ function DailyHabit({habit,day,data,ownerId,onUpdate,onReload,onDirty}:{habit:Ha
     {result.automatic>0 && <p className="habit-caption">{result.automatic.toLocaleString()} from Athlete Hub</p>}
     {habit.archived_on && <p className="habit-caption">Archived history · read only</p>}
     <fieldset disabled={fileBusy || !!habit.archived_on}>
-      {result.config.kind==='boolean' ? <>
-        <div className="habit-chips"><button type="button" className={`habit-chip ${draft.status==='done'?'selected':''}`} aria-pressed={draft.status==='done'} onClick={()=>update({status:'done'})}><Check size={15}/>Done</button>{[25,50,75,95].map(percent=><button type="button" key={percent} className={`habit-chip ${draft.status==='partial' && draft.partial===percent/100?'partial-selected':''}`} aria-pressed={draft.status==='partial' && draft.partial===percent/100} onClick={()=>update({status:'partial',partial:percent/100})}>{percent}%</button>)}</div>
-        <label className="field habit-custom-percent">Custom completion (%)<input type="number" min="1" max="99" step="1" value={partialText} placeholder="1–99" onChange={e=>{setPartialText(e.target.value);const value=Number(e.target.value);if(value>0 && value<100)update({status:'partial',partial:value/100});}}/></label>
-      </> : <div className="habit-fields"><label className="field">{result.config.kind==='limit'?'Actual amount':'Manual amount'} ({result.config.unit})<input type="number" min="0" max="1000000" step="any" value={amountText} placeholder="0" onChange={e=>{setAmountText(e.target.value);if(e.target.value!=='' && Number(e.target.value)>=0)update({status:'progress',value:Number(e.target.value)});}}/></label><div className="habit-remaining"><strong>{result.config.kind==='limit'?(result.value>result.target?'Limit exceeded':draft.status==='pending'?'Record your amount':'Within your limit'):`${Math.max(0,result.target-result.value).toLocaleString()} ${result.config.unit} remaining`}</strong><small>{result.config.kind==='limit'?'Meeting the limit counts as complete.':'Progress is capped at 100%.'}</small></div></div>}
-      <div className="habit-chips"><button type="button" className={`habit-chip ${draft.status==='skipped'?'skipped-selected':''}`} aria-pressed={draft.status==='skipped'} onClick={()=>update({status:'skipped'})}><SkipForward size={15}/>Skip today</button><button type="button" className="habit-chip" onClick={()=>update({...blankHabitUpdate,note:draft.note})}><RotateCcw size={15}/>Reset update</button></div>
+      {simpleGoal ? (
+        <div className="habit-chips" role="group" aria-label="Completion">
+          <button type="button" className={`habit-chip ${draft.status === 'done' ? 'selected' : ''}`} aria-pressed={draft.status === 'done'}
+            onClick={() => update({ status: 'done' })}><Check size={15}/>Completed</button>
+          <button type="button" className={`habit-chip ${draft.status === 'progress' ? 'skipped-selected' : ''}`} aria-pressed={draft.status === 'progress'}
+            onClick={() => update({ status: 'progress', value: 0 })}><X size={15}/>Not completed</button>
+        </div>
+      ) : <>
+        <div className="habit-fields">
+          <label className="field">{limitGoal ? 'Actual amount' : 'Manual amount'} ({result.config.unit})
+            <input type="number" min="0" max="1000000" step="any" value={amountText} placeholder="0"
+              onChange={(event) => {
+                setAmountText(event.target.value);
+                if (event.target.value && event.target.validity.valid) update({ status: 'progress', value: Number(event.target.value) });
+              }}/>
+          </label>
+          <div className="habit-remaining">
+            <strong>{limitGoal
+              ? (amountText === '' ? 'Record your amount' : result.value > result.target ? 'Limit exceeded' : 'Within your limit')
+              : `${Math.max(0,result.target-result.value).toLocaleString()} ${result.config.unit} remaining`}</strong>
+            <small>{limitGoal ? 'Meeting the limit counts as complete.' : 'Your recorded amount counts toward the target.'}</small>
+          </div>
+        </div>
+        <div className="habit-partial-controls" role="group" aria-label="Partial completion">
+          <strong>Partially done</strong>
+          <div className="habit-chips">{[25,50,75,95].map((percent) => {
+            const selected = draft.status === 'partial' && draft.partial === percent / 100;
+            return <button type="button" key={percent} className={`habit-chip ${selected ? 'partial-selected' : ''}`}
+              aria-pressed={selected} onClick={() => update({ status: 'partial', partial: percent / 100 })}>{percent}%</button>;
+          })}</div>
+          <label className="field habit-custom-percent">Custom completion (%)
+            <input type="number" min="1" max="99" step="1" value={partialText} placeholder="1–99"
+              onChange={(event) => {
+                setPartialText(event.target.value);
+                if (event.target.value && event.target.validity.valid) update({ status: 'partial', partial: Number(event.target.value) / 100 });
+              }}/>
+          </label>
+        </div>
+      </>}
+      <div className="habit-chips habit-update-actions">
+        {!simpleGoal && <button type="button" className={`habit-chip ${draft.status === 'skipped' ? 'skipped-selected' : ''}`}
+          aria-pressed={draft.status === 'skipped'} onClick={() => update({ status: 'skipped' })}><SkipForward size={15}/>Skip today</button>}
+        <button type="button" className="habit-chip" onClick={() => update({ ...blankHabitUpdate, note: draft.note })}><RotateCcw size={15}/>Reset update</button>
+      </div>
       <details className="habit-options"><summary>Notes and how you felt <span className="muted">Optional</span></summary><label className="field">Habit note<textarea maxLength={2000} value={draft.note} onChange={e=>update({note:e.target.value})}/></label><div className="habit-fields">{(['mood','energy','difficulty'] as const).map(key=><label className="field" key={key}>{key[0].toUpperCase()+key.slice(1)}<Select value={draft[key]} onChange={e=>update({[key]:Number(e.target.value)})}><option value="0">Not recorded</option>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n} / 5</option>)}</Select></label>)}</div></details>
     </fieldset>
       <details className="habit-options"><summary><Paperclip size={15}/>Attachments <span className="muted">{files.length}/8</span></summary><p>Images, PDF or text. Up to 2 MB each.</p><label className="field">Add attachment<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,text/plain" disabled={fileBusy || saving || !!habit.archived_on || files.length>=8} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void fileAction(()=>uploadHabitFile(habit.id,day,file));}}/></label><ul className="habit-file-list">{files.map(file=><li key={file.id}><span>{file.name}</span><button type="button" className="icon-button" aria-label={`Download ${file.name}`} onClick={()=>void fileAction(()=>downloadHabitFile(file,ownerId))}><Download size={16}/></button><button type="button" className="icon-button" aria-label={`Delete ${file.name}`} disabled={fileBusy || saving || !!habit.archived_on} onClick={()=>{if(window.confirm(`Permanently delete ${file.name}?`))void fileAction(()=>deleteHabitFile(file));}}><Trash2 size={16}/></button></li>)}</ul></details>
@@ -53,7 +100,7 @@ export function HabitDaily({data,ownerId,onUpdate,onReload}:{data:HabitData;owne
   useEffect(()=>{if(!dirty.size)return;const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[dirty.size]);
   const habits=data.habits.filter(h=>{const r=habitDay(h,day,data);return (archives || !h.archived_on) && r.eligible && (r.due || !!r.entry || day<habitToday());});
   return <>
-    <section className="surface-card habit-toolbar"><div><h2>Your daily check-in</h2><p>Small steps, recorded as you go. Dates use India Standard Time.</p></div><label className="field">Date<input type="date" required max={habitToday()} value={day} disabled={dirty.size>0} onChange={e=>{if(e.target.value)setDay(e.target.value);}}/></label></section>
+    <section className="surface-card habit-toolbar"><div><h2>Your daily check-in</h2><p>Small steps, recorded as you go. Dates use India Standard Time.</p></div><DatePicker label="Date" value={day} max={habitToday()} todayDate={habitToday()} disabled={dirty.size>0} onChange={setDay}/></section>
     <label className="habit-checkbox"><input type="checkbox" checked={archives} disabled={dirty.size>0} onChange={e=>setArchives(e.target.checked)}/>Include archived history</label>
     <div className="habit-daily-grid">{habits.map(habit=><DailyHabit key={habit.id+day} habit={habit} day={day} data={data} ownerId={ownerId} onUpdate={onUpdate} onReload={onReload} onDirty={markDirty}/>)}</div>
     {!habits.length && <div className="surface-card habit-empty"><h2>A little breathing room</h2><p>No habits are scheduled for this date.</p></div>}

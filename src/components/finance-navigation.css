@@ -1,5 +1,4 @@
 .primary-sections { display: grid; gap: 5px; }
-.primary-sections .nav-label { display: none; }
 .finance-section-heading { display: flex; align-items: center; gap: 3px; }
 .finance-section-heading > .side-link { flex: 1; min-width: 0; }
 .finance-section-heading svg { flex-shrink: 0; }

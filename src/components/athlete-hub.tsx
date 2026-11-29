@@ -64,7 +64,7 @@ import { RecognitionConfirmationModal, type PendingRecognition } from '@/compone
 import { recognitionReferenceDate, recognizeSamsungScreenshots, recognizeScreenshot } from '@/lib/athlete-recognition';
 import { WorkoutDetailsFields } from '@/components/athlete-workout-details';
 import type { ActivityMediaBatch } from '@/lib/athlete-media';
-import { athleteActivityPath } from '@/lib/navigation';
+import { athleteActivityPath, athleteTabs, readAthleteTab, type AthleteTab } from '@/lib/navigation';
 import { bestAtDistance, matchingWorkout, personalBests, runningKinds, workoutFileAccept, workoutOptionLabel, type WorkoutDetails } from '@/lib/athlete-workout';
 import { AthleteAnalysis } from '@/components/athlete-analysis';
 import { RecoveryEditor, RecoveryHistory } from '@/components/athlete-recovery';
@@ -72,8 +72,6 @@ import { recognizeWhoopRecovery, whoopTone } from '@/lib/athlete-recovery';
 import { downloadReport } from '@/lib/report-export';
 
 type Period = 'week' | 'month' | 'year' | 'all' | 'custom';
-const athleteTabs = [['dashboard', 'Overview'], ['calendar', 'Calendar'], ['timeline', 'Activities'],
-  ['records', 'Personal Bests'], ['recovery', 'Recovery'], ['analysis', 'Analysis']] as const;
 type ActivityEditor = { entry?: AthleteActivity; draft?: Partial<AthleteActivityDraft>; details?: WorkoutDetails; imported?: boolean; workoutFile?: File };
 type WorkoutFileDraft = Awaited<ReturnType<typeof import('@/lib/athlete-workout-file').readWorkoutFile>> & { file: File };
 type ActivityScreenshotsDraft = { files: File[]; details?: WorkoutDetails; activity?: Partial<AthleteActivityDraft> };
@@ -521,8 +519,8 @@ export function AthleteHub({ onNotify }: { onNotify: (message: string) => void }
   const [goalDraft, setGoalDraft] = useState<Partial<AthleteGoalDraft> | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [pageParams, setPageParams] = useSearchParams();
-  const athletePage = athleteTabs.find(([tab]) => tab === pageParams.get('tab'))?.[0] ?? 'dashboard';
-  const setAthletePage = (tab: typeof athleteTabs[number][0]) => setPageParams(tab === 'dashboard' ? {} : { tab }, { replace: true });
+  const athletePage = readAthleteTab(pageParams.get('tab'));
+  const setAthletePage = (tab: AthleteTab) => setPageParams(tab === 'dashboard' ? {} : { tab }, { replace: true });
   const [calendarDate, setCalendarDate] = useState('');
   const [customBestDistance, setCustomBestDistance] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -640,7 +638,7 @@ export function AthleteHub({ onNotify }: { onNotify: (message: string) => void }
     {calendarDay}
     <SectionHeading title="Athlete Hub" description="A private training journal for your runs, recovery, races and essential strength work." action={<><button className="secondary-button" type="button" onClick={() => setShowSettings(true)}><Settings size={15} /> Settings</button><button className="primary-button header-action athlete-add-activity" type="button" onClick={() => setActivityEditor({})}><span className="header-action-icon" aria-hidden="true"><Plus size={15} strokeWidth={2} /></span><span>Add activity</span></button></>} />
     <nav className="athlete-analysis-nav" aria-label="Athlete Hub pages">
-      {athleteTabs.map(([id, label]) =>
+      {athleteTabs.map(({ tab: id, label }) =>
         <button type="button" key={id} className={athletePage === id ? 'active' : undefined} aria-current={athletePage === id ? 'page' : undefined} onClick={() => setAthletePage(id)}>{label}</button>)}
     </nav>
     {athletePage === 'analysis' ? <AthleteAnalysis data={data} onTimeline={() => setAthletePage('timeline')} /> : null}

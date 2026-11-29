@@ -4,12 +4,15 @@ import {
   BarChart3,
   CalendarDays,
   ChartNoAxesCombined,
+  HeartPulse,
   Home,
   ListChecks,
   Plus,
   PiggyBank,
   Tags,
   Target,
+  Trophy,
+  Users,
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
@@ -40,10 +43,26 @@ export type View = keyof typeof viewPaths;
 
 export const financePageRoutes = Object.entries(viewPaths).map(([id, path]) => ({ id, path, element: null }));
 export const mobilePath = '/mobile';
-export const athleteActivitiesPath = viewPaths.athlete + '?tab=timeline';
 export const athleteActivityPath = (activityId: string) => viewPaths['athlete-activity'].replace(':activityId', encodeURIComponent(activityId));
 
-export type NavItem = { id: View; label: string; icon: LucideIcon };
+export const athleteTabs = [
+  { tab: 'dashboard', label: 'Overview', icon: Home },
+  { tab: 'calendar', label: 'Calendar', icon: CalendarDays },
+  { tab: 'timeline', label: 'Activities', icon: Activity },
+  { tab: 'records', label: 'Personal Bests', icon: Trophy },
+  { tab: 'recovery', label: 'Recovery', icon: HeartPulse },
+  { tab: 'analysis', label: 'Analysis', icon: BarChart3 },
+] as const;
+
+export type AthleteTab = typeof athleteTabs[number]['tab'];
+export const readAthleteTab = (tab: string | null): AthleteTab =>
+  athleteTabs.find((item) => item.tab === tab)?.tab ?? 'dashboard';
+export const athleteTabPath = (tab: AthleteTab) =>
+  tab === 'dashboard' ? viewPaths.athlete : `${viewPaths.athlete}?tab=${tab}`;
+export const athleteActivitiesPath = athleteTabPath('timeline');
+
+export type NavItem = { id: View; label: string; icon: LucideIcon; tab?: AthleteTab };
+export const navItemPath = (item: NavItem) => item.tab ? athleteTabPath(item.tab) : viewPaths[item.id];
 
 const todayLabel = new Intl.DateTimeFormat('en-IN', {
   weekday: 'long',
@@ -64,16 +83,30 @@ export const workspaceNavigation: NavItem[] = [
   { id: 'recurring', label: 'Recurring', icon: CalendarDays },
 ];
 
-export const manageNavigation: NavItem[] = [
-  { id: 'investments', label: 'Investments', icon: ChartNoAxesCombined },
-  { id: 'athlete', label: 'Athlete Hub', icon: Activity },
-];
-
 export const habitNavigation: NavItem[] = [
   { id: 'habits', label: 'Dashboard', icon: Home },
-  { id: 'habit-new', label: 'New habit', icon: Plus },
-  { id: 'habit-progress', label: 'Progress', icon: BarChart3 },
   { id: 'habit-updates', label: 'Daily Updates', icon: ListChecks },
+  { id: 'habit-progress', label: 'Progress', icon: BarChart3 },
+  { id: 'habit-new', label: 'New habit', icon: Plus },
+];
+
+const investmentNavigation: NavItem[] = [
+  { id: 'investments', label: 'Investments', icon: ChartNoAxesCombined },
+  { id: 'ipo-portfolio', label: 'IPO', icon: BarChart3 },
+  { id: 'ipo-demats', label: 'Demat account holders', icon: Users },
+];
+
+type SidebarItem = NavItem & { mobileLabel?: string; submenu?: { id: string; pages: NavItem[] } };
+
+export const sidebarNavigation: SidebarItem[] = [
+  { id: 'main-dashboard', label: 'Dashboard', icon: Home },
+  { id: 'overview', label: 'Personal Financing', icon: Wallet, submenu: { id: 'finance-navigation', pages: workspaceNavigation } },
+  { id: 'investments', label: 'Investments', icon: ChartNoAxesCombined, submenu: { id: 'investment-navigation', pages: investmentNavigation } },
+  { id: 'athlete', label: 'Athlete Hub', icon: Activity, submenu: {
+    id: 'athlete-navigation',
+    pages: athleteTabs.map((item) => ({ id: 'athlete', ...item })),
+  } },
+  { id: 'habits', label: 'Habit Tracker', mobileLabel: 'Habits', icon: ListChecks, submenu: { id: 'habit-navigation', pages: habitNavigation } },
 ];
 
 export const pageCopy: Record<View, { title: string; eyebrow: string }> = {

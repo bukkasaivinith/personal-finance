@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useMatches, useNavigate } from 'react-router';
-import { ChevronDown, Home, IndianRupee, ListChecks, LogOut, Menu, MoreHorizontal, Plus, Settings, Wallet, X } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useMatches, useNavigate } from 'react-router';
+import { ChevronDown, Home, IndianRupee, LogOut, Menu, MoreHorizontal, Plus, Settings, X } from 'lucide-react';
 import '@/components/finance-navigation.css';
 import { signOut } from '@/lib/auth-api';
 import { AddAccountModal, AddTransactionModal, EditAccountModal } from '@/components/finance-forms';
@@ -12,6 +12,7 @@ import { IpoPortfolio } from '@/components/ipo-portfolio';
 import { AthleteHub, AthletePreferencesButton } from '@/components/athlete-hub';
 import { AthleteActivityPage } from '@/components/athlete-activity-page';
 import { HabitTracker } from '@/components/habit-tracker';
+import { PageSwitcher } from '@/components/page-switcher';
 import { loadAthleteHubData } from '@/lib/athlete-api';
 import { SetupView } from '@/components/setup-views';
 import { EmptyPanel } from '@/components/ui';
@@ -34,7 +35,7 @@ import {
   type TransactionKind,
   type Transaction,
 } from '@/lib/finance';
-import { habitNavigation, manageNavigation, pageCopy, viewPaths, workspaceNavigation, type NavItem, type View } from '@/lib/navigation';
+import { athleteActivitiesPath, athleteTabPath, habitNavigation, pageCopy, readAthleteTab, sidebarNavigation, viewPaths, workspaceNavigation, type View } from '@/lib/navigation';
 import { useFinanceData } from '@/lib/use-finance-data';
 import { analyzeTransactions, emptyTransactionAnalysisFilters } from '@/lib/transaction-analysis';
 
@@ -53,44 +54,11 @@ const emptyFinance: FinanceData = {
   investmentTypes: [],
 };
 
-function NavigationGroup({
-  label,
-  items,
-  activeView,
-  onSelect,
-}: {
-  label: string;
-  items: NavItem[];
-  activeView: View;
-  onSelect: () => void;
-}) {
-  const selectedView = activeView === 'ipo-portfolio' || activeView === 'ipo-demats' ? 'investments'
-    : activeView === 'athlete-activity' ? 'athlete' : activeView;
-  return (
-    <div className="nav-group">
-      <span className="nav-label">{label}</span>
-      <nav>
-        {items.map((item) => (
-          <Link
-            key={item.id}
-            to={viewPaths[item.id]}
-            aria-current={selectedView === item.id ? 'page' : undefined}
-            className={`side-link ${selectedView === item.id ? 'active' : ''}`}
-            onClick={onSelect}
-          >
-            <item.icon size={17} />
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-    </div>
-  );
-}
-
 export default function App() {
   const profile = useCurrentFinanceProfile();
   const displayName = [profile?.firstName, profile?.lastName].filter(Boolean).join(' ') || 'Personal Financing';
   const routerNavigate = useNavigate();
+  const { search } = useLocation();
   const matches = useMatches();
   const currentRoute = matches[matches.length - 1];
   const activeView = currentRoute.id as View;
@@ -112,10 +80,11 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const primaryView = isFinancePage ? 'overview'
     : isHabitPage ? 'habits' : isIpoApplicationPage || isIpoDemats ? 'investments' : activeView === 'athlete-activity' ? 'athlete' : activeView;
-  const defaultExpandedSection = isFinancePage ? 'overview' : isHabitPage ? 'habits' : null;
-  const [expandedSection, setExpandedSection] = useState(defaultExpandedSection);
-  const financeExpanded = expandedSection === 'overview';
-  const habitsExpanded = expandedSection === 'habits';
+  const currentPage = activeView === 'athlete'
+    ? athleteTabPath(readAthleteTab(new URLSearchParams(search).get('tab')))
+    : activeView === 'athlete-activity' ? athleteActivitiesPath : viewPaths[activeView];
+  const defaultExpandedSection = sidebarNavigation.find((item) => item.id === primaryView)?.submenu ? primaryView : null;
+  const [expandedSection, setExpandedSection] = useState<View | null>(defaultExpandedSection);
   const [toast, setToast] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<'all' | TransactionKind>('all');
@@ -415,44 +384,44 @@ export default function App() {
             <X size={18} />
           </button>
           <div className="primary-sections">
-            <Link className={`side-link ${activeView === 'main-dashboard' ? 'active' : ''}`} to={viewPaths['main-dashboard']} aria-current={activeView === 'main-dashboard' ? 'page' : undefined} onClick={() => setMobileMenuOpen(false)}><Home size={17} />Dashboard</Link>
-            <div className="finance-section-heading">
-              <Link
-                className={`side-link ${isFinancePage ? 'active' : ''}`}
-                to={viewPaths.overview}
-                onClick={() => { setExpandedSection('overview'); setMobileMenuOpen(false); }}
-              ><Wallet size={17} />Personal Financing</Link>
-              <button
-                className="finance-expand-button"
-                type="button"
-                aria-label={financeExpanded ? 'Collapse Personal Financing' : 'Expand Personal Financing'}
-                aria-expanded={financeExpanded}
-                aria-controls="finance-navigation"
-                onClick={() => setExpandedSection((section) => section === 'overview' ? null : 'overview')}
-              ><ChevronDown size={16} aria-hidden="true" /></button>
-            </div>
-            <div id="finance-navigation" className="finance-subnavigation" hidden={!financeExpanded}>
-              <NavigationGroup label="Personal Financing pages" items={workspaceNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
-            </div>
-            <NavigationGroup label="Main sections" items={manageNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
-            <div className="finance-section-heading">
-              <Link
-                className={`side-link ${isHabitPage ? 'active' : ''}`}
-                to={viewPaths.habits}
-                onClick={() => { setExpandedSection('habits'); setMobileMenuOpen(false); }}
-              ><ListChecks size={17} />Habit Tracker</Link>
-              <button
-                className="finance-expand-button"
-                type="button"
-                aria-label={habitsExpanded ? 'Collapse Habit Tracker' : 'Expand Habit Tracker'}
-                aria-expanded={habitsExpanded}
-                aria-controls="habit-navigation"
-                onClick={() => setExpandedSection((section) => section === 'habits' ? null : 'habits')}
-              ><ChevronDown size={16} aria-hidden="true" /></button>
-            </div>
-            <div id="habit-navigation" className="finance-subnavigation" hidden={!habitsExpanded}>
-              <NavigationGroup label="Habit Tracker pages" items={habitNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
-            </div>
+            {sidebarNavigation.map((item) => {
+              const { submenu } = item;
+              const expanded = expandedSection === item.id;
+              const link = (
+                <Link
+                  className={`side-link ${primaryView === item.id ? 'active' : ''}`}
+                  to={viewPaths[item.id]}
+                  aria-current={!submenu && activeView === item.id ? 'page' : undefined}
+                  onClick={() => {
+                    if (submenu) setExpandedSection(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                >
+                  <item.icon size={17} aria-hidden="true" />
+                  {item.label}
+                </Link>
+              );
+              return (
+                <Fragment key={item.id}>
+                  {submenu ? <>
+                    <div className="finance-section-heading">
+                      {link}
+                      <button
+                        className="finance-expand-button"
+                        type="button"
+                        aria-label={`${expanded ? 'Collapse' : 'Expand'} ${item.label}`}
+                        aria-expanded={expanded}
+                        aria-controls={submenu.id}
+                        onClick={() => setExpandedSection(expanded ? null : item.id)}
+                      ><ChevronDown size={16} aria-hidden="true" /></button>
+                    </div>
+                    <div id={submenu.id} className="finance-subnavigation" hidden={!expanded}>
+                      <PageSwitcher sidebar label={`${item.label} sidebar pages`} items={submenu.pages} currentPage={currentPage} onSelect={() => setMobileMenuOpen(false)} />
+                    </div>
+                  </> : link}
+                </Fragment>
+              );
+            })}
           </div>
         </div>
         <div className="sidebar-bottom">
@@ -491,6 +460,8 @@ export default function App() {
           ) : null}
         </header>
 
+        {isFinancePage && <PageSwitcher label="Personal Financing pages" items={workspaceNavigation} currentPage={currentPage} />}
+
         {!needsForms || finance.data ? (
           renderView()
         ) : (
@@ -512,12 +483,12 @@ export default function App() {
       </main>
 
       <nav className="mobile-nav" aria-label="Primary">
-        {[{ id: 'main-dashboard' as const, label: 'Dashboard', icon: Home }, { id: 'overview' as const, label: 'Personal Financing', icon: Wallet }, ...manageNavigation, {id:'habits' as const,label:'Habits',icon:ListChecks}].map((item) => (
+        {sidebarNavigation.map((item) => (
           <Link key={item.id} to={viewPaths[item.id]} className={primaryView === item.id ? 'active' : ''}
             aria-current={activeView === item.id ? 'page' : undefined} onClick={() => setMobileMenuOpen(false)}
           >
             <item.icon size={18} />
-            {item.label}
+            {item.mobileLabel ?? item.label}
           </Link>
         ))}
         <button type="button" onClick={() => setMobileMenuOpen(true)}>

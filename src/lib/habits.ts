@@ -66,11 +66,20 @@ function rawHabitDay(habit: Habit, day: string, data: HabitData) {
   const automatic = config.workoutMetric === 'none' ? 0 : workouts.reduce((total, workout) => total
     + (config.workoutMetric === 'count' ? 1 : Number(workout[config.workoutMetric as 'minutes' | 'kilometres'] ?? 0)), 0);
   const value = (entry?.data.value ?? 0) + automatic;
+  const recorded = entry?.data;
   let fraction = 0;
-  if (entry?.data.status !== 'skipped') {
-    if (config.kind === 'boolean') fraction = entry?.data.status === 'done' ? 1 : entry?.data.status === 'partial' ? entry.data.partial : Math.min(1, automatic / target);
-    else if (config.kind === 'limit') fraction = entry && entry.data.status !== 'pending' ? (value <= target ? 1 : 0) : 0;
-    else fraction = Math.min(1, value / target);
+  if (recorded?.status !== 'skipped') {
+    const partial = recorded?.status === 'partial' ? Math.min(.99, recorded.partial) : 0;
+    if (config.kind === 'boolean') {
+      // Older daily updates can still contain a saved partial percentage.
+      if (recorded?.status === 'partial') fraction = recorded.partial;
+      else if (recorded?.status === 'done') fraction = 1;
+      else if (recorded?.status !== 'progress') fraction = Number(automatic >= target);
+    } else if (config.kind === 'limit') {
+      fraction = recorded?.status === 'partial' ? partial : Number(!!recorded && recorded.status !== 'pending' && value <= target);
+    } else {
+      fraction = Math.min(1, Math.max(partial, value / target));
+    }
   }
   const status = entry?.data.status === 'skipped' ? 'Skipped' : fraction >= 1 ? 'Completed'
     : fraction > 0 ? 'Partially done' : entry && entry.data.status !== 'pending' ? 'Not completed' : day < habitToday() ? 'Missed' : 'Pending';

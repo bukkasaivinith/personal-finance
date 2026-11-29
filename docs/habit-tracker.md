@@ -23,9 +23,9 @@ Dates use India Standard Time. Weeks run Monday through Sunday.
 
 - Daily or fixed schedules count only their selected dates. Paused dates and archived intervals are rest days.
 - Flexible weekly/monthly targets allow any days and stop appearing as due today once the target is reached. A completed day counts once. Past unchosen dates are rest days; any missing quota is recorded on the period's last eligible day. Targets are capped to available days in a shortened or paused period. Backdated updates remain possible within the habit's dates.
-- Simple partial habits offer 25%, 50%, 75%, 95%, and a custom percentage. Numeric completion is actual progress divided by that day's target, capped at 100%. Limit habits count as complete only after an actual amount is recorded within the limit.
+- Simple habits have Completed and Not completed choices. Previously saved partial check-ins still appear in history. Target and limit goals offer 25%, 50%, 75%, 95%, and a custom partial percentage. Target goals also count recorded amounts toward the target. Limit goals count as fully complete when the recorded amount meets the limit.
 - Combined completion is total fractional credit divided by scheduled check-ins, including missing flexible quota at the deadline. Partial credit does not turn into a fully completed day.
-- Green streaks count consecutive fully completed check-ins. Amber streaks include partial check-ins. Rest days do not break streaks; skipped and missed check-ins do. For flexible targets, the end-of-period quota check also breaks a streak if the target was missed.
+- The flame shows a full completion streak in red, or a streak that includes a partial check-in in green. Rest days preserve streaks. Skipped and missed check-ins break them. Missing a flexible target by the end of its period also breaks the streak.
 - Changes to targets, schedules, pauses, or workout links take effect today. Earlier dates retain the previous schedule. Original start/end dates are fixed after creation.
 - CSV, Excel and printable PDF exports are in Settings. Attachments are downloaded separately from Daily Updates. Enable **Include archived history** there and choose an earlier date to read archived notes and download their attachments.
 

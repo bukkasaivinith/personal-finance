@@ -38,6 +38,7 @@ type DatePickerProps = {
   max?: string;
   clearable?: boolean;
   placeholder?: string;
+  todayDate?: string;
 };
 
 export function DatePicker({
@@ -49,24 +50,25 @@ export function DatePicker({
   max,
   clearable = false,
   placeholder = 'Choose a date',
+  todayDate = todayKey(),
 }: DatePickerProps) {
-  const selected = dateFromKey(value || todayKey());
+  const selected = dateFromKey(value || todayDate);
   const [open, setOpen] = useState(false);
   const [visibleMonth, setVisibleMonth] = useState(new Date(selected.getFullYear(), selected.getMonth(), 1, 12));
   const [position, setPosition] = useState({ top: 16, left: 16, width: 296 });
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
-  const today = dateFromKey(todayKey());
+  const today = dateFromKey(todayDate);
   const currentYear = today.getFullYear();
   const earliestYear = Math.min(2000, selected.getFullYear(), visibleMonth.getFullYear());
   const latestYear = Math.max(currentYear + 10, selected.getFullYear(), visibleMonth.getFullYear());
   const years = Array.from({ length: latestYear - earliestYear + 1 }, (_, index) => earliestYear + index);
 
   useEffect(() => {
-    const date = dateFromKey(value || todayKey());
+    const date = dateFromKey(value || todayDate);
     setVisibleMonth(new Date(date.getFullYear(), date.getMonth(), 1, 12));
-  }, [value]);
+  }, [value, todayDate]);
 
   useEffect(() => {
     const close = (event: MouseEvent) => {

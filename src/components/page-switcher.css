@@ -1,0 +1,42 @@
+.page-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3.75px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3.75px;
+  border-radius: 10.5px;
+  background: var(--green-soft);
+}
+
+.page-switcher a {
+  display: flex;
+  align-items: center;
+  gap: 6.75px;
+  padding: 9px 13.5px;
+  border-radius: 8.25px;
+  color: #59665d;
+  font-size: .75em;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.page-switcher a:hover { color: var(--green); }
+.page-switcher a[aria-current="page"] {
+  color: var(--green);
+  background: var(--panel);
+  box-shadow: 0 2px 6px #20392b0c;
+}
+.page-switcher a:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.page-switcher svg { flex: none; width: 12px; height: 12px; }
+
+.page-switcher-sidebar { display: grid; width: 100%; }
+.page-switcher-sidebar a { padding: 8px 10px; font-size: 13px; }
+.page-switcher-sidebar svg { width: 15px; height: 15px; }
+
+.main-content > .page-switcher-ribbon { margin-bottom: 24px; }
+
+@media (max-width: 650px) {
+  .page-switcher-ribbon { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page-switcher-ribbon a { justify-content: center; padding: 6px 8px; font-size: 13px; }
+}

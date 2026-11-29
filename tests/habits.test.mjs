@@ -12,12 +12,22 @@ test('partial completion contributes actual credit and caps numeric targets',()=
  assert.equal(h.habitDaySummary(data,'2026-01-05').percent,47.5);
  const numeric=fixture({kind:'numeric',target:10},[['2026-01-05','progress',50]]);
  assert.equal(h.habitDay(habit,'2026-01-05',numeric).fraction,1);
+ const partialTarget=fixture({kind:'numeric',target:10},[['2026-01-05','partial',0,.75]]);
+ assert.equal(h.habitDay(habit,'2026-01-05',partialTarget).fraction,.75);
 });
 test('limit goals require meeting the limit including explicit zero',()=>{
- const data=fixture({kind:'limit',target:2},[['2026-01-05','progress',3],['2026-01-06','progress',0]]);
+ const data=fixture({kind:'limit',target:2},[['2026-01-05','progress',3],['2026-01-06','progress',0],['2026-01-08','partial',3,.75]]);
  assert.equal(h.habitDay(habit,'2026-01-05',data).fraction,0);
  assert.equal(h.habitDay(habit,'2026-01-06',data).fraction,1);
  assert.equal(h.habitDay(habit,'2026-01-07',data).fraction,0);
+ assert.equal(h.habitDay(habit,'2026-01-08',data).fraction,.75);
+});
+test('a simple goal records an explicit missed completion even with linked progress',()=>{
+ const data=fixture({workoutMetric:'count'},[['2026-01-05','progress'],['2026-01-06','done']]);
+ data.workouts=[{day:'2026-01-05',kind:'run'}];
+ assert.equal(h.habitDay(habit,'2026-01-05',data).status,'Not completed');
+ assert.equal(h.habitDay(habit,'2026-01-05',data).fraction,0);
+ assert.equal(h.habitDay(habit,'2026-01-06',data).fraction,1);
 });
 test('rest days preserve streaks, partial breaks full streak, skips break both',()=>{
  const data=fixture({frequency:'weekdays',days:[1,2,3,4,5]},[['2026-01-05','done'],['2026-01-06','partial'],['2026-01-07','done'],['2026-01-08','skipped'],['2026-01-09','done'],['2026-01-12','done']]);
