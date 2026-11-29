@@ -222,10 +222,8 @@ export function DashboardView({
   accounts,
   transactions,
   summary,
+  totals,
   flows,
-  position,
-  savingsSummary,
-  monthLabel,
   userName,
   onAddAccount,
   onAddTransaction,
@@ -234,10 +232,8 @@ export function DashboardView({
   accounts: Account[];
   transactions: Transaction[];
   summary: MonthSummary;
+  totals: { income: number; expense: number; balance: number; savingsBalance: number; savingsAccountCount: number };
   flows: MonthlyFlow[];
-  position: { assets: number; owed: number; net: number };
-  savingsSummary?: { balance: number; accountCount: number };
-  monthLabel: string;
   userName?: string;
   onAddAccount?: () => void;
   onAddTransaction?: () => void;
@@ -246,8 +242,8 @@ export function DashboardView({
   return (
     <>
       <SectionHeading
-        title={userName ? `${userName}'s dashboard` : 'Monthly dashboard'}
-        description={`Your summary for ${monthLabel}.`}
+        title={userName ? `${userName}'s dashboard` : 'Personal Financing dashboard'}
+        description="Your all-time summary from all Analysis entries."
         action={
           <button className="text-button" type="button" onClick={() => onNavigate('analytics')}>
             View insights <ArrowUpRight size={14} />
@@ -271,26 +267,26 @@ export function DashboardView({
       <div className="metrics-grid dashboard-metrics">
         <Metric
           label="Net position"
-          value={formatMoney(position.net)}
-          foot={`Assets ${formatMoney(position.assets)} · Owed ${formatMoney(position.owed)}`}
+          value={formatMoney(totals.balance)}
+          foot="All-time income minus expenses"
           icon={<Wallet size={16} />}
         />
         <Metric
           label="Income"
-          value={formatMoney(summary.income)}
-          foot="Received this month"
+          value={formatMoney(totals.income)}
+          foot="Received across all entries"
           icon={<ArrowDownLeft size={16} />}
         />
         <Metric
           label="Expenses"
-          value={formatMoney(summary.expense)}
-          foot="Spent this month"
+          value={formatMoney(totals.expense)}
+          foot="Spent across all entries"
           icon={<ArrowUpRight size={16} />}
         />
         <Metric
           label="Total savings"
-          value={savingsSummary ? formatMoney(savingsSummary.balance) : '—'}
-          foot={savingsSummary ? `${savingsSummary.accountCount} savings ${savingsSummary.accountCount === 1 ? 'account' : 'accounts'}` : 'Loading savings…'}
+          value={formatMoney(totals.savingsBalance)}
+          foot={`${totals.savingsAccountCount} savings ${totals.savingsAccountCount === 1 ? 'account' : 'accounts'}`}
           icon={<PiggyBank size={16} />}
         />
       </div>

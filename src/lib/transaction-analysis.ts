@@ -103,6 +103,8 @@ export function analyzeTransactions<Entry extends AnalyticsTransaction>(transact
   const matches: Entry[] = [];
   let incomePaise = 0;
   let expensePaise = 0;
+  let savingsPaise = 0;
+  const savingsAccounts = new Set<string>();
   let error = '';
 
   if (filters.from && filters.to && filters.from > filters.to) {
@@ -126,6 +128,10 @@ export function analyzeTransactions<Entry extends AnalyticsTransaction>(transact
       const amountPaise = Math.round(transaction.amount * 100);
       if (transaction.kind === 'income') incomePaise += amountPaise;
       if (transaction.kind === 'expense') expensePaise += amountPaise;
+      if (transaction.kind === 'savings') {
+        savingsAccounts.add(transaction.accountId);
+        savingsPaise += transaction.savingsActivity === 'withdrawal' ? -amountPaise : amountPaise;
+      }
     }
   }
 
@@ -134,6 +140,8 @@ export function analyzeTransactions<Entry extends AnalyticsTransaction>(transact
     income: incomePaise / 100,
     expense: expensePaise / 100,
     balance: (incomePaise - expensePaise) / 100,
+    savingsBalance: savingsPaise / 100,
+    savingsAccountCount: savingsAccounts.size,
     error,
   };
 }

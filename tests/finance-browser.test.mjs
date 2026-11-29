@@ -726,6 +726,11 @@ test('Analytics charts investments and savings and appends statement rows on scr
   await openFinancePage(page, 'Dashboard');
   await waitForHeading(page, 'Dashboard');
   assert.equal(new URL(page.url()).pathname, '/');
+  const dashboardMetric = (label) => page.locator('.metric-card').filter({ has: page.locator('.metric-top > span', { hasText: new RegExp('^' + label + '$') }) }).locator('.metric-value');
+  assert.equal(await dashboardMetric('Income').textContent(), '₹2,000');
+  assert.equal(await dashboardMetric('Expenses').textContent(), '₹1,520');
+  assert.equal(await dashboardMetric('Net position').textContent(), '₹480');
+  assert.equal(await dashboardMetric('Total savings').textContent(), '₹660');
   const cashFlow = page.getByRole('region', { name: 'Cash flow', exact: true });
   const months = cashFlow.getByRole('button');
   await months.last().waitFor();

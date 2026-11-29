@@ -20,7 +20,6 @@ import { createFinanceActions } from '@/lib/finance-actions';
 import { hasWorkspaceTransactions, loadFinanceData } from '@/lib/finance-api';
 import { downloadReport } from '@/lib/report-export';
 import {
-  formatMonth,
   isUsable,
   monthlyFlows,
   netPosition,
@@ -35,6 +34,7 @@ import {
 } from '@/lib/finance';
 import { manageNavigation, pageCopy, viewPaths, workspaceNavigation, type NavItem, type View } from '@/lib/navigation';
 import { useFinanceData } from '@/lib/use-finance-data';
+import { analyzeTransactions, emptyTransactionAnalysisFilters } from '@/lib/transaction-analysis';
 
 type ModalKind = 'transaction' | 'account' | 'ipo' | 'ipo-demat';
 
@@ -95,8 +95,7 @@ export default function App() {
   const isIpoApplicationPage = activeView === 'ipo-portfolio';
   const isIpoDemats = activeView === 'ipo-demats';
   const activeOwnerId = profile?.id ?? null;
-  const showsAccountBalances = activeView === 'overview' || activeView === 'accounts';
-  const scope = showsAccountBalances ? 'ledger' : activeView === 'transactions' || activeView === 'analytics' || activeView === 'investments' || activeView === 'recurring' || activeView === 'setup' ? activeView : 'forms';
+  const scope = activeView === 'overview' ? 'dashboard' : activeView === 'accounts' ? 'ledger' : activeView === 'transactions' || activeView === 'analytics' || activeView === 'investments' || activeView === 'recurring' || activeView === 'setup' ? activeView : 'forms';
   const isAthletePage = activeView === 'athlete' || activeView === 'athlete-activity';
   const needsForms = !isAthletePage && activeView !== 'savings' && activeView !== 'ipo-demats' && activeView !== 'main-dashboard';
   const finance = useFinanceData(needsForms ? activeOwnerId : null, scope);
@@ -124,6 +123,7 @@ export default function App() {
   const usableAccounts = useMemo(() => accounts.filter(isUsable), [accounts]);
   const usableCategories = useMemo(() => categories.filter(isUsable), [categories]);
   const summary = useMemo(() => summarizeMonth(transactions, selectedMonth), [transactions, selectedMonth]);
+  const dashboardTotals = useMemo(() => analyzeTransactions(data.analyticsTransactions ?? transactions, emptyTransactionAnalysisFilters), [data.analyticsTransactions, transactions]);
   const flows = useMemo(() => monthlyFlows(transactions, [...monthOptions].reverse()), [transactions]);
   const position = useMemo(() => netPosition(accounts, transactions), [accounts, transactions]);
   const sorted = useMemo(() => sortByDate(transactions), [transactions]);
@@ -140,7 +140,6 @@ export default function App() {
     });
   }, [sorted, searchQuery, filter]);
 
-  const monthLabel = formatMonth(selectedMonth);
 
 
   const showToast = (message: string) => {
@@ -291,10 +290,8 @@ export default function App() {
             accounts={usableAccounts}
             transactions={sorted}
             summary={summary}
+            totals={dashboardTotals}
             flows={flows}
-            position={position}
-            savingsSummary={data.savingsSummary}
-            monthLabel={monthLabel}
             userName={profile?.firstName ?? undefined}
             onAddAccount={() => setModal('account')}
             onAddTransaction={() => setModal('transaction')}

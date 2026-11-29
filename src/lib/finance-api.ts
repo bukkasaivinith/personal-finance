@@ -123,7 +123,7 @@ function statusOf(row: StatusRow) {
   return { isActive: row.is_active, deletedAt: row.deleted_at };
 }
 
-export type FinanceScope = 'forms' | 'ledger' | 'transactions' | 'analytics' | 'recurring' | 'investments' | 'audit' | 'setup';
+export type FinanceScope = 'forms' | 'ledger' | 'dashboard' | 'transactions' | 'analytics' | 'recurring' | 'investments' | 'audit' | 'setup';
 
 const pageSize = 1000;
 
@@ -304,7 +304,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
       .eq('user_id', workspaceOwnerId).order('category_id').order('transaction_type_id'), signal),
     readRows(true, supabase.from('accounts').select('id, name, description, opening_balance, opening_balance_date, is_liability, is_active, deleted_at', { count: 'exact' })
       .eq('user_id', workspaceOwnerId).order('created_at').order('id'), signal),
-    scope === 'ledger' || scope === 'transactions' || scope === 'analytics' || scope === 'recurring' || recurringId || recordId('transactions')
+    scope === 'ledger' || scope === 'dashboard' || scope === 'transactions' || scope === 'analytics' || scope === 'recurring' || recurringId || recordId('transactions')
       ? loadWorkspaceTransactions(workspaceOwnerId, signal, scope === 'recurring' || Boolean(recurringId), lookup)
       : [],
     readRows(Boolean(budgetId), budgetsQuery, signal),
@@ -314,8 +314,8 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
     readRows(scope === 'investments' || Boolean(investmentId), withdrawalsQuery, signal),
     loadLegacyIpoLinks(workspaceOwnerId, signal),
     scope === 'setup' ? loadTransactionUsage(workspaceOwnerId, signal) : undefined,
-    scope === 'analytics' ? loadAnalyticsSavingsActivity(workspaceOwnerId, signal) : undefined,
-    scope === 'ledger' ? loadFinanceSavingsSummary(signal) : undefined,
+    scope === 'analytics' || scope === 'dashboard' ? loadAnalyticsSavingsActivity(workspaceOwnerId, signal) : undefined,
+    scope === 'ledger' || scope === 'dashboard' ? loadFinanceSavingsSummary(signal) : undefined,
   ]);
 
   const typeRows = typeResult as TransactionTypeRow[];
