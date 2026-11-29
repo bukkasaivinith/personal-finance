@@ -742,7 +742,11 @@ function AnalyticsStatement({ rows }: { rows: AnalyticsTransaction[] }) {
   </>;
 }
 
-export function AnalyticsView({ transactions }: { transactions: AnalyticsTransaction[] }) {
+export function AnalyticsView({ transactions, accounts, accountTransactions }: {
+  transactions: AnalyticsTransaction[];
+  accounts: Account[];
+  accountTransactions: Transaction[];
+}) {
   const [range, setRange] = useState<AnalyticsRange>('monthly');
   const monthly = rangeForPreset('monthly');
   const [customFrom, setCustomFrom] = useState(monthly.from);
@@ -775,6 +779,25 @@ export function AnalyticsView({ transactions }: { transactions: AnalyticsTransac
   const options = useMemo(() => analyticsFilterOptions(periodTransactions, filters), [periodTransactions, filters]);
   const analytics = useMemo(() => analyzeTransactions(periodTransactions, { ...emptyTransactionAnalysisFilters, ...filters, from, to }),
     [periodTransactions, filters, from, to]);
+  const accountBalance = useMemo(() => {
+    const cutoff = range === 'all' ? null : to;
+    // Carry earlier movements forward to show the closing account balance.
+    const history = accountTransactions.filter((entry) => !cutoff || entry.date <= cutoff);
+    const savingsChanges = new Map<string, number>();
+    for (const entry of transactions) {
+      if (entry.kind !== 'savings' || !entry.toAccountId || entry.savingsActivity === 'opening'
+        || (cutoff && entry.date > cutoff)) continue;
+      const amount = Math.round(entry.amount * 100);
+      savingsChanges.set(entry.toAccountId, (savingsChanges.get(entry.toAccountId) ?? 0)
+        + (entry.savingsActivity === 'withdrawal' ? amount : -amount));
+    }
+    return accounts.reduce((total, account) => {
+      if (account.isLiability || account.ipoCustody || (filters.account && filters.account !== account.id)
+        || (cutoff && account.openingBalanceDate > cutoff)) return total;
+      const savingsChange = (savingsChanges.get(account.id) ?? 0) / 100;
+      return total + Math.round(signedBalance({ ...account, savingsChange }, history) * 100);
+    }, 0) / 100;
+  }, [accounts, accountTransactions, transactions, range, to, filters.account]);
   const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 || 1);
   const months = Math.max(1, ((Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1) || 1);
   const previousRange = useMemo(() => {
@@ -864,6 +887,7 @@ export function AnalyticsView({ transactions }: { transactions: AnalyticsTransac
     {invalid ? <p className="form-error" role="alert">{invalid}</p> : <>
       <div className="metrics-grid">
         <Metric label="Income" value={formatMoney(analytics.income)} foot={previous ? 'Previous ' + formatMoney(previous.income) : 'Selected period'} icon={<ArrowDownLeft size={16} />} />
+        <Metric label="Net position" value={formatMoney(accountBalance)} foot={range === 'all' ? 'Total money in accounts' : `Account balances as of ${formatDate(to)}`} icon={<Wallet size={16} />} />
         <Metric label="Expenses" value={formatMoney(analytics.expense)} foot={previous ? 'Previous ' + formatMoney(previous.expense) : 'Selected period'} icon={<ArrowUpRight size={16} />} />
         <Metric label="Savings rate" value={savingsRate === null ? '—' : savingsRate + '%'} foot={`${formatMoney(rollups.savingsDeposits)} added to Savings from other accounts${savingsRate === null ? ' · No income in this period' : ''}`} icon={<PiggyBank size={16} />} />
         <Metric label="Largest expense" value={rollups.largestExpense ? formatMoney(rollups.largestExpense.amount) : '—'} foot={rollups.largestExpense?.name ?? 'No expenses in this period'} icon={<ArrowUpRight size={16} />} />

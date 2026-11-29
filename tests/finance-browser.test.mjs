@@ -1162,7 +1162,8 @@ test('savings movements adjust selected accounts and appear in Analytics and Das
   const funding = [
     { id: 'bank', name: 'Bank', opening_balance: 1000 },
     { id: 'wallet', name: 'Wallet', opening_balance: 200 },
-  ].map((account) => ({ ...account, opening_balance_date: '2026-01-01', is_liability: false, is_active: true, deleted_at: null }));
+    { id: 'credit', name: 'Credit card', opening_balance: 500 },
+  ].map((account) => ({ ...account, opening_balance_date: '2026-01-01', is_liability: account.id === 'credit', is_active: true, deleted_at: null }));
   const savings = { id: 'holiday', name: 'Holiday', amount: 100, balance: 100, saved_on: '2026-11-01',
     storage_type: 'cash', storage_details: '', last_activity_at: '2026-11-01T00:00:00Z' };
   const { page, setSavingsWriteRejected } = await newPage(browser, [], { openings: [savings], movements: [] },
@@ -1208,6 +1209,27 @@ test('savings movements adjust selected accounts and appear in Analytics and Das
   await page.getByRole('button', { name: /Holiday \(Savings\).*₹300/ }).waitFor();
   await page.getByRole('cell', { name: 'Bank → Holiday (Savings)' }).waitFor();
   await page.getByRole('cell', { name: 'Holiday (Savings) → Wallet' }).waitFor();
+  const position = page.locator('.metric-card').filter({ hasText: 'Net position' });
+  await position.getByText('₹1,000', { exact: true }).waitFor();
+  assert.equal(await position.getByText(/owed/i).count(), 0);
+  await page.getByRole('combobox', { name: 'Account', exact: true }).click();
+  await page.getByRole('option', { name: 'Bank', exact: true }).click();
+  await position.getByText('₹750', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Custom', exact: true }).click();
+  const pickDate = async (label, day) => {
+    await page.locator('.date-picker').filter({ has: page.locator('.date-picker-label', { hasText: new RegExp('^' + label + '$') }) }).locator('.date-picker-trigger').click();
+    const calendar = page.getByRole('dialog', { name: label + ' calendar' });
+    await calendar.getByRole('combobox', { name: 'Calendar year' }).click();
+    await page.getByRole('option', { name: '2026', exact: true }).click();
+    await calendar.getByRole('combobox', { name: 'Calendar month' }).click();
+    await page.getByRole('option', { name: 'January', exact: true }).click();
+    const dayLabel = new Intl.DateTimeFormat('en-IN', { dateStyle: 'full' }).format(new Date(2026, 0, day));
+    await calendar.getByRole('button', { name: dayLabel, exact: true }).click();
+  };
+  await pickDate('From', 1);
+  await pickDate('To', 2);
+  await position.getByText('₹1,200', { exact: true }).waitFor();
+  await position.getByText('Account balances as of 02 Jan 2026', { exact: true }).waitFor();
 });
 
 test('a savings account emoji can be added, changed, and removed across reloads', { timeout: 120000 }, async (t) => {

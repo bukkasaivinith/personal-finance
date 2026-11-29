@@ -336,7 +336,7 @@ export default function App() {
           />
         );
       case 'analytics':
-        return <AnalyticsView transactions={data.analyticsTransactions ?? transactions} />;
+        return <AnalyticsView transactions={data.analyticsTransactions ?? transactions} accounts={accounts} accountTransactions={transactions} />;
       case 'savings':
         return <SavingsView key={activeOwnerId} ownerId={activeOwnerId ?? ''} onNotify={showToast} />;
       case 'goals':
