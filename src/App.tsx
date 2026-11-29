@@ -99,7 +99,8 @@ export default function App() {
   const activeOwnerId = profile?.id ?? null;
   const scope = activeView === 'overview' ? 'dashboard' : activeView === 'accounts' ? 'ledger' : activeView === 'transactions' || activeView === 'analytics' || activeView === 'investments' || activeView === 'recurring' || activeView === 'setup' ? activeView : 'forms';
   const isAthletePage = activeView === 'athlete' || activeView === 'athlete-activity';
-  const isHabitPage = habitNavigation.some(item=>item.id===activeView);
+  const isFinancePage = workspaceNavigation.some((item) => item.id === activeView);
+  const isHabitPage = habitNavigation.some((item) => item.id === activeView);
   const needsForms = !isHabitPage && !isAthletePage && activeView !== 'savings' && activeView !== 'ipo-demats' && activeView !== 'main-dashboard';
   const finance = useFinanceData(needsForms ? activeOwnerId : null, scope);
   const data = finance.data ?? emptyFinance;
@@ -109,9 +110,10 @@ export default function App() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [financeExpanded, setFinanceExpanded] = useState(true);
-  const [habitsExpanded, setHabitsExpanded] = useState(true);
-  const primaryView = workspaceNavigation.some((item) => item.id === activeView) ? 'overview'
+  const [collapsedSection, setCollapsedSection] = useState<'finance' | 'habits' | null>(null);
+  const financeExpanded = isFinancePage && collapsedSection !== 'finance';
+  const habitsExpanded = isHabitPage && collapsedSection !== 'habits';
+  const primaryView = isFinancePage ? 'overview'
     : isHabitPage ? 'habits' : isIpoApplicationPage || isIpoDemats ? 'investments' : activeView === 'athlete-activity' ? 'athlete' : activeView;
   const [toast, setToast] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -123,6 +125,7 @@ export default function App() {
   const selectedMonth = monthOptions[0];
 
   useEffect(() => { setRecurringChecked(false); }, [activeOwnerId]);
+  useEffect(() => { setCollapsedSection(null); }, [isFinancePage, isHabitPage]);
 
   const usableAccounts = useMemo(() => accounts.filter(isUsable), [accounts]);
   const usableCategories = useMemo(() => categories.filter(isUsable), [categories]);
@@ -413,18 +416,24 @@ export default function App() {
           <div className="primary-sections">
             <Link className={`side-link ${activeView === 'main-dashboard' ? 'active' : ''}`} to={viewPaths['main-dashboard']} aria-current={activeView === 'main-dashboard' ? 'page' : undefined} onClick={() => setMobileMenuOpen(false)}><Home size={17} />Dashboard</Link>
             <div className="finance-section-heading">
-              <Link className={`side-link ${workspaceNavigation.some((item) => item.id === activeView) ? 'active' : ''}`} to={viewPaths.overview} onClick={() => setMobileMenuOpen(false)}><Wallet size={17} />Personal Financing</Link>
-              <button className="finance-expand-button" type="button" aria-label={financeExpanded ? 'Collapse Personal Financing' : 'Expand Personal Financing'} aria-expanded={financeExpanded} aria-controls="finance-navigation" onClick={() => setFinanceExpanded((current) => !current)}><ChevronDown size={16} /></button>
+              <Link className={`side-link ${isFinancePage ? 'active' : ''}`} to={viewPaths.overview} onClick={() => { setCollapsedSection(null); setMobileMenuOpen(false); }}><Wallet size={17} />Personal Financing</Link>
+              {isFinancePage && (
+                <button className="finance-expand-button" type="button" aria-label={financeExpanded ? 'Collapse Personal Financing' : 'Expand Personal Financing'} aria-expanded={financeExpanded} aria-controls="finance-navigation" onClick={() => setCollapsedSection(financeExpanded ? 'finance' : null)}><ChevronDown size={16} /></button>
+              )}
             </div>
             <div id="finance-navigation" className="finance-subnavigation" hidden={!financeExpanded}>
               <NavigationGroup label="Personal Financing pages" items={workspaceNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
             </div>
             <NavigationGroup label="Main sections" items={manageNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
             <div className="finance-section-heading">
-              <Link className={`side-link ${isHabitPage ? 'active' : ''}`} to={viewPaths.habits} onClick={()=>setMobileMenuOpen(false)}><ListChecks size={17}/>Habit Tracker</Link>
-              <button className="finance-expand-button" type="button" aria-label={habitsExpanded?'Collapse Habit Tracker':'Expand Habit Tracker'} aria-expanded={habitsExpanded} aria-controls="habit-navigation" onClick={()=>setHabitsExpanded(value=>!value)}><ChevronDown size={16}/></button>
+              <Link className={`side-link ${isHabitPage ? 'active' : ''}`} to={viewPaths.habits} onClick={() => { setCollapsedSection(null); setMobileMenuOpen(false); }}><ListChecks size={17} />Habit Tracker</Link>
+              {isHabitPage && (
+                <button className="finance-expand-button" type="button" aria-label={habitsExpanded ? 'Collapse Habit Tracker' : 'Expand Habit Tracker'} aria-expanded={habitsExpanded} aria-controls="habit-navigation" onClick={() => setCollapsedSection(habitsExpanded ? 'habits' : null)}><ChevronDown size={16} /></button>
+              )}
             </div>
-            <div id="habit-navigation" className="finance-subnavigation" hidden={!habitsExpanded}><NavigationGroup label="Habit Tracker pages" items={habitNavigation} activeView={activeView} onSelect={()=>setMobileMenuOpen(false)}/></div>
+            <div id="habit-navigation" className="finance-subnavigation" hidden={!habitsExpanded}>
+              <NavigationGroup label="Habit Tracker pages" items={habitNavigation} activeView={activeView} onSelect={() => setMobileMenuOpen(false)} />
+            </div>
           </div>
         </div>
         <div className="sidebar-bottom">

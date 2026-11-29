@@ -22,7 +22,19 @@ export function HabitTracker({ownerId,view}:{ownerId:string;view:View}) {
   const today=habitDaySummary(data,habitToday()),active=data.habits.filter(h=>!h.archived_on);
   const longest=active.reduce((best,h)=>Math.max(best,habitStreaks(h,data).longest),0);
   return <div className="habit-tracker">
-    <nav className="habit-tabs" aria-label="Habit Tracker pages">{habitNavigation.map(item=><Link key={item.id} to={viewPaths[item.id]} className={view===item.id?'active':''} aria-current={view===item.id?'page':undefined}><item.icon size={16}/>{item.label}</Link>)}</nav>
+    <nav className="habit-tabs" aria-label="Habit Tracker pages">
+      {habitNavigation.map(item => (
+        <Link
+          key={item.id}
+          to={viewPaths[item.id]}
+          className={view === item.id ? 'active' : ''}
+          aria-current={view === item.id ? 'page' : undefined}
+        >
+          <item.icon size={12} aria-hidden="true" />
+          {item.label}
+        </Link>
+      ))}
+    </nav>
     {error && <div className="habit-error" role="alert">{error}<button className="secondary-button" disabled={busy} onClick={()=>void load().catch(()=>{})}><RefreshCw size={15}/>Try again</button></div>}
     {loading?<div className="surface-card habit-empty" role="status">Loading your habits…</div>:loaded && <>
       {view==='habit-new' || editing ? <HabitForm key={editing?.id ?? 'new'} habit={editing} data={data} onSaved={async()=>{await load();setEditing(undefined);setArchived(false);navigate(viewPaths.habits);}} onCancel={()=>{setEditing(undefined);navigate(viewPaths.habits);}}/>:

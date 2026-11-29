@@ -3,8 +3,18 @@
 .habit-tracker h2 { font-family:'Playfair Display',Georgia,serif; font-size:23px; font-weight:500; }
 .habit-tracker p { color:var(--muted); margin:8px 0 0; }
 .habit-tracker .surface-card { padding:28px; min-width:0; }
-.habit-tabs { display:flex; flex-wrap:wrap; gap:5px; background:var(--green-soft); padding:5px; border-radius:14px; width:fit-content; }
-.habit-tabs a { display:flex; align-items:center; gap:9px; padding:12px 18px; border-radius:11px; color:var(--muted); text-decoration:none; font-weight:600; }
+.habit-tabs { display:flex; flex-wrap:wrap; gap:3.75px; background:var(--green-soft); padding:3.75px; border-radius:10.5px; width:fit-content; }
+.habit-tabs a {
+  display:flex;
+  align-items:center;
+  gap:6.75px;
+  padding:9px 13.5px;
+  border-radius:8.25px;
+  color:var(--muted);
+  text-decoration:none;
+  font-size:.75em;
+  font-weight:600;
+}
 .habit-tabs a.active { color:var(--green); background:white; box-shadow:0 2px 6px #20392b0c; }
 .habit-dashboard-heading,.habit-calendar-heading,.habit-toolbar,.habit-row-heading { display:flex; align-items:center; justify-content:space-between; gap:18px; }
 .habit-metrics { grid-template-columns:repeat(4,minmax(0,1fr)); }
@@ -89,4 +99,4 @@
 .habit-tracker a:focus-visible,.habit-tracker button:focus-visible { outline:2px solid var(--green); outline-offset:3px; }
 @media(max-width:760px) { .mobile-nav:has(a[href="/habits"]) :is(a,button) { padding-left:4px; padding-right:4px; font-size:8px; } }
 @media(max-width:1100px) { .habit-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .habit-daily-grid { grid-template-columns:1fr; } .habit-library-row { flex-wrap:wrap; } .habit-streak-badges { order:3; width:100%; padding-left:64px; } }
-@media(max-width:650px) { .habit-tracker { gap:18px; } .habit-tracker .surface-card { padding:20px; } .habit-tabs { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .habit-tabs a { padding:11px; font-size:13px; justify-content:center; } .habit-dashboard-heading,.habit-toolbar { align-items:start; flex-direction:column; } .habit-fields,.habit-progress-controls .habit-fields { grid-template-columns:1fr; } .habit-tracker .section-heading { flex-wrap:wrap; } .habit-row-heading { gap:10px; } .habit-row-heading h3 { font-size:17px; } .habit-row-heading p { font-size:13px; } .habit-heatmap { gap:4px; } .habit-date { border-radius:7px; padding:7px 3px; min-height:80px; gap:6px; } .habit-date span,.habit-date small { font-size:9px; } .habit-week-label { font-size:10px; } .habit-calendar-heading { gap:8px; flex-wrap:wrap; } .habit-day-detail li { flex-direction:column; gap:5px; } .habit-streak-row > strong { flex-basis:100%; } .habit-progress-summary { gap:22px; } .habit-pause { flex-wrap:wrap; } .habit-pause .field { flex-basis:42%; } .habit-metrics .metric-card { padding:18px 14px; } .habit-metrics .metric-value { font-size:32px; } }
+@media(max-width:650px) { .habit-tracker { gap:18px; } .habit-tracker .surface-card { padding:20px; } .habit-tabs { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .habit-tabs a { padding:6px 8px; font-size:13px; justify-content:center; } .habit-dashboard-heading,.habit-toolbar { align-items:start; flex-direction:column; } .habit-fields,.habit-progress-controls .habit-fields { grid-template-columns:1fr; } .habit-tracker .section-heading { flex-wrap:wrap; } .habit-row-heading { gap:10px; } .habit-row-heading h3 { font-size:17px; } .habit-row-heading p { font-size:13px; } .habit-heatmap { gap:4px; } .habit-date { border-radius:7px; padding:7px 3px; min-height:80px; gap:6px; } .habit-date span,.habit-date small { font-size:9px; } .habit-week-label { font-size:10px; } .habit-calendar-heading { gap:8px; flex-wrap:wrap; } .habit-day-detail li { flex-direction:column; gap:5px; } .habit-streak-row > strong { flex-basis:100%; } .habit-progress-summary { gap:22px; } .habit-pause { flex-wrap:wrap; } .habit-pause .field { flex-basis:42%; } .habit-metrics .metric-card { padding:18px 14px; } .habit-metrics .metric-value { font-size:32px; } }
