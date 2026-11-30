@@ -296,7 +296,7 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
   }
 });
 
-test('sidebar sections open automatically on entry and can be expanded from other pages', { timeout: 120000 }, async (t) => {
+test('sidebar sections open on entry and expand independently from other pages', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const { page, rpcPaths } = await newPage(browser);
   await page.goto(origin + '/transactions');
@@ -312,10 +312,17 @@ test('sidebar sections open automatically on entry and can be expanded from othe
   await sidebar.getByRole('button', { name: 'Expand Habit Tracker', exact: true }).click();
   await habitPages.waitFor();
   assert.equal(new URL(page.url()).pathname, '/transactions');
-  assert.equal(await financePages.isVisible(), false);
-  await sidebar.getByRole('button', { name: 'Expand Personal Financing', exact: true }).click();
-  await financePages.waitFor();
+  assert.equal(await financePages.isVisible(), true);
+  await sidebar.getByRole('button', { name: 'Expand Investments', exact: true }).click();
+  await sidebar.getByRole('button', { name: 'Expand Athlete Hub', exact: true }).click();
+  for (const id of ['#finance-navigation', '#investment-navigation', '#athlete-navigation', '#habit-navigation']) {
+    assert.equal(await sidebar.locator(id).isVisible(), true, id);
+  }
+  await sidebar.getByRole('button', { name: 'Collapse Habit Tracker', exact: true }).click();
   assert.equal(await habitPages.isVisible(), false);
+  assert.equal(await financePages.isVisible(), true);
+  assert.equal(await sidebar.locator('#investment-navigation').isVisible(), true);
+  assert.equal(await sidebar.locator('#athlete-navigation').isVisible(), true);
   await sidebar.getByRole('link', { name: 'Personal Financing', exact: true }).click();
   await waitForHeading(page, 'Dashboard');
   assert.equal(await page.locator('#finance-navigation').isVisible(), true);
@@ -329,6 +336,8 @@ test('sidebar sections open automatically on entry and can be expanded from othe
   await sidebar.getByRole('link', { name: 'Habit Tracker', exact: true }).click();
   await habitPages.waitFor();
   assert.equal(await financePages.isVisible(), false);
+  assert.equal(await sidebar.locator('#investment-navigation').isVisible(), false);
+  assert.equal(await sidebar.locator('#athlete-navigation').isVisible(), false);
   assert.equal(await financeRibbon.isVisible(), false);
   await sidebar.getByRole('button', { name: 'Collapse Habit Tracker', exact: true }).click();
   assert.equal(await habitPages.isVisible(), false);
@@ -346,7 +355,7 @@ test('sidebar sections open automatically on entry and can be expanded from othe
   await sidebar.getByRole('button', { name: 'Expand Personal Financing', exact: true }).click();
   await financePages.waitFor();
   assert.equal(new URL(page.url()).pathname, '/habits');
-  assert.equal(await habitPages.isVisible(), false);
+  assert.equal(await habitPages.isVisible(), true);
   await openFinancePage(page, 'Accounts');
   await waitForHeading(page, 'Accounts');
   assert.equal(await financeRibbon.getByRole('link', { name: 'Accounts', exact: true }).getAttribute('aria-current'), 'page');
@@ -1464,11 +1473,20 @@ test('Habit Tracker creates private habits, autosaves updates, preserves archive
   await page.getByRole('link',{name:'Daily check-in',exact:true}).click();
   await checkThemedDate('Date');
   const daily=page.locator('.habit-daily-card');
+  await daily.waitFor();
+  const desktopLayout = await daily.evaluate((card) => {
+    const overview = card.querySelector('.habit-daily-overview').getBoundingClientRect();
+    const controls = card.querySelector('.habit-daily-controls').getBoundingClientRect();
+    const toolbar = document.querySelector('.habit-toolbar').getBoundingClientRect();
+    return { fillsRow: Math.abs(card.getBoundingClientRect().width - toolbar.width) < 1, sideBySide: overview.right <= controls.left };
+  });
+  assert.deepEqual(desktopLayout, { fillsRow: true, sideBySide: true });
   await daily.getByRole('button',{name:'75%',exact:true}).click();
   await daily.getByText('Saved',{exact:true}).waitFor();
   assert.equal(updates[0].data.partial,.75);
   await habitTabs.getByRole('link', { name: 'Dashboard', exact: true }).click();
   const streak = page.locator('.habit-library-row').filter({ hasText: 'Evening reading' }).locator('.habit-streak-badge');
+  await streak.waitFor();
   assert.deepEqual(await streak.allTextContents(), ['🔥1']);
   assert.equal(await streak.getAttribute('aria-label'), 'Streak including partial check-ins · 1');
   await page.getByRole('link', { name: /Evening reading/ }).click();
@@ -1488,6 +1506,12 @@ test('Habit Tracker creates private habits, autosaves updates, preserves archive
   await page.getByRole('button',{name:'Stay here',exact:true}).click();
   rejected=false;await daily.getByRole('button',{name:'Retry save',exact:true}).click();
   await daily.getByText('Saved',{exact:true}).waitFor();assert.equal(updates[0].data.value,10);
+  const notes = daily.getByText('Notes and how you felt', { exact: true });
+  await notes.click();
+  await daily.getByLabel('Habit note', { exact: true }).fill('Read before dinner');
+  await daily.getByText('Saved', { exact: true }).waitFor();
+  assert.equal(updates[0].data.note, 'Read before dinner');
+  await notes.click();
   await daily.getByText('Attachments',{exact:false}).click();
   await daily.locator('input[type=file]').setInputFiles({name:'habit-note.txt',mimeType:'text/plain',buffer:Buffer.from('Private attachment')});
   await daily.getByText('habit-note.txt',{exact:true}).waitFor();
@@ -1504,6 +1528,7 @@ test('Habit Tracker creates private habits, autosaves updates, preserves archive
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(process.env.HABIT_SCREENSHOTS)await page.screenshot({path:resolve('.habit-preview-mobile.png'),fullPage:true});
   await habitTabs.getByRole('link',{name:'Dashboard',exact:true}).click();
+  await streak.waitFor();
   assert.deepEqual(await streak.allTextContents(), ['🔥1']);
   assert.equal(await streak.getAttribute('aria-label'), 'Full completion streak · 1');
   await page.getByRole('button',{name:'Archive Evening reading',exact:true}).click();
@@ -1561,6 +1586,16 @@ test('Habit Tracker creates private habits, autosaves updates, preserves archive
   await page.getByRole('button', { name: 'Create habit', exact: true }).click();
   await page.getByRole('link', { name: 'Daily check-in', exact: true }).click();
   const simpleHabit = daily.filter({ hasText: 'Morning vitamins' });
+  await simpleHabit.waitFor();
+  const mobileCards = await daily.evaluateAll((cards) => cards.map((card) => {
+    const { left, width, top, bottom } = card.getBoundingClientRect();
+    return { left, width, top, bottom };
+  }));
+  assert.equal(mobileCards.length, 2);
+  assert.equal(mobileCards[0].left, mobileCards[1].left);
+  assert.equal(mobileCards[0].width, mobileCards[1].width);
+  assert.ok(mobileCards[0].bottom < mobileCards[1].top);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const completionButtons = simpleHabit.getByRole('group', { name: 'Completion', exact: true }).getByRole('button');
   assert.deepEqual(await completionButtons.allTextContents(), ['Completed', 'Not completed']);
   assert.equal(await simpleHabit.getByRole('group', { name: 'Partial completion', exact: true }).count(), 0);

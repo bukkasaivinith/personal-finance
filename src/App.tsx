@@ -84,7 +84,7 @@ export default function App() {
     ? athleteTabPath(readAthleteTab(new URLSearchParams(search).get('tab')))
     : activeView === 'athlete-activity' ? athleteActivitiesPath : viewPaths[activeView];
   const defaultExpandedSection = sidebarNavigation.find((item) => item.id === primaryView)?.submenu ? primaryView : null;
-  const [expandedSection, setExpandedSection] = useState<View | null>(defaultExpandedSection);
+  const [expandedSections, setExpandedSections] = useState(() => new Set<View>(defaultExpandedSection ? [defaultExpandedSection] : []));
   const [toast, setToast] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<'all' | TransactionKind>('all');
@@ -95,7 +95,9 @@ export default function App() {
   const selectedMonth = monthOptions[0];
 
   useEffect(() => { setRecurringChecked(false); }, [activeOwnerId]);
-  useEffect(() => { setExpandedSection(defaultExpandedSection); }, [defaultExpandedSection, primaryView]);
+  useEffect(() => {
+    setExpandedSections(new Set(defaultExpandedSection ? [defaultExpandedSection] : []));
+  }, [defaultExpandedSection, primaryView]);
 
   const usableAccounts = useMemo(() => accounts.filter(isUsable), [accounts]);
   const usableCategories = useMemo(() => categories.filter(isUsable), [categories]);
@@ -386,14 +388,14 @@ export default function App() {
           <div className="primary-sections">
             {sidebarNavigation.map((item) => {
               const { submenu } = item;
-              const expanded = expandedSection === item.id;
+              const expanded = expandedSections.has(item.id);
               const link = (
                 <Link
                   className={`side-link ${primaryView === item.id ? 'active' : ''}`}
                   to={viewPaths[item.id]}
                   aria-current={!submenu && activeView === item.id ? 'page' : undefined}
                   onClick={() => {
-                    if (submenu) setExpandedSection(item.id);
+                    if (submenu) setExpandedSections((sections) => new Set([...sections, item.id]));
                     setMobileMenuOpen(false);
                   }}
                 >
@@ -412,7 +414,12 @@ export default function App() {
                         aria-label={`${expanded ? 'Collapse' : 'Expand'} ${item.label}`}
                         aria-expanded={expanded}
                         aria-controls={submenu.id}
-                        onClick={() => setExpandedSection(expanded ? null : item.id)}
+                        onClick={() => setExpandedSections((sections) => {
+                          const next = new Set(sections);
+                          if (next.has(item.id)) next.delete(item.id);
+                          else next.add(item.id);
+                          return next;
+                        })}
                       ><ChevronDown size={16} aria-hidden="true" /></button>
                     </div>
                     <div id={submenu.id} className="finance-subnavigation" hidden={!expanded}>

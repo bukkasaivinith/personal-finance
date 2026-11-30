@@ -22,11 +22,6 @@
 .habit-chip.selected { background:var(--green); color:white; border-color:var(--green); }
 .habit-chip.partial-selected { color:#80531b; border-color:#bd904d; background:#fff4e1; }
 .habit-chip.skipped-selected { color:#a3493d; border-color:#ba6c60; background:#fbefec; }
-.habit-options { border-top:1px solid var(--line); padding-top:18px; margin-top:18px; }
-.habit-options > summary { cursor:pointer; color:var(--green); font-weight:600; }
-.habit-options > summary svg { vertical-align:middle; }
-.habit-options[open] { display:grid; gap:16px; }
-.habit-options[open] > :not(summary) { margin-top:16px; }
 .habit-pause { display:flex; align-items:end; gap:12px; }
 .habit-pause .field { flex:1; }
 .habit-error { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:16px 20px; background:#fcf0ed; color:#943e32; border:1px solid #f0d4cf; border-radius:12px; }
@@ -44,19 +39,53 @@
 .habit-streak-partial { color:var(--green); background:var(--green-soft); }
 .habit-empty { padding:36px 10px; text-align:center; }
 .habit-empty-emoji { display:block; font-size:36px; margin-bottom:12px; }
-.habit-daily-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; }
-.habit-row-heading { justify-content:start; align-items:start; }
-.habit-row-heading > div { flex:1; }
+.habit-daily-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.habit-tracker .habit-daily-card { padding:18px 22px; }
+.habit-daily-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:24px; align-items:center; }
+.habit-row-heading { justify-content:start; align-items:center; gap:12px; }
+.habit-row-heading > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.habit-row-heading p { margin-top:4px; }
 .habit-save-status { font-size:12px; color:var(--muted); }
-.habit-progress-track { height:6px; border-radius:9px; background:var(--green-soft); overflow:hidden; margin:22px 0; }
+.habit-progress-track { height:5px; border-radius:9px; background:var(--green-soft); overflow:hidden; margin-top:12px; }
 .habit-progress-track span { display:block; height:100%; border-radius:inherit; background:var(--habit-color,var(--green)); transition:width .2s; }
-.habit-partial-controls { display:grid; gap:8px; }
-.habit-partial-controls > strong { font-size:13px; }
-.habit-custom-percent { max-width:200px; }
-.habit-update-actions { margin-top:14px; }
+.habit-daily-binary { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; }
+.habit-daily-controls .habit-chip { min-height:36px; padding:7px 11px; font-size:13px; }
+.habit-daily-controls .habit-fields { gap:12px; margin-bottom:12px; }
+.habit-partial-controls { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; }
+.habit-partial-controls > strong { flex-basis:100%; font-size:13px; }
+.habit-custom-percent { flex:1 1 112px; max-width:180px; font-size:12px; }
+.habit-tracker .habit-daily-controls .habit-custom-percent input { min-height:36px; padding:7px 10px; }
+.habit-update-actions { margin-top:12px; }
+.habit-daily-binary .habit-update-actions { margin-top:0; }
 .habit-remaining { display:grid; align-content:center; gap:7px; }
 .habit-remaining small,.habit-caption { color:var(--muted); font-size:13px; }
-.habit-daily-card .habit-fields { margin-bottom:18px; }
+.habit-daily-extras {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px 24px;
+  margin-top:14px;
+  padding-top:6px;
+  border-top:1px solid var(--line);
+}
+.habit-daily-extras summary {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  min-height:32px;
+  color:var(--green);
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  list-style:none;
+}
+.habit-daily-extras summary::-webkit-details-marker { display:none; }
+.habit-daily-extras summary:focus-visible { outline:2px solid var(--green); outline-offset:2px; border-radius:6px; }
+.habit-daily-extras summary svg { flex:none; }
+.habit-daily-extras details[open] > summary > svg:first-child { transform:rotate(90deg); }
+.habit-daily-extras summary small { color:var(--muted); font-weight:400; }
+.habit-daily-extras .habit-extra-fields { display:grid; gap:10px; padding-top:8px; }
+.habit-extra-fields .habit-fields { grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:9px; }
+.habit-extra-fields p { margin:0; font-size:13px; }
 .habit-daily-card .habit-error { margin-top:15px; }
 .habit-file-list { list-style:none; margin:0; padding:0; }
 .habit-file-list li { display:flex; align-items:center; gap:7px; border-bottom:1px solid var(--line); padding:8px 0; }
@@ -162,5 +191,12 @@
   .habit-form fieldset { gap: 10px; }
 }
 @media(max-width:760px) { .mobile-nav:has(a[href="/habits"]) :is(a,button) { padding-left:4px; padding-right:4px; font-size:8px; } }
-@media(max-width:1100px) { .habit-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .habit-daily-grid { grid-template-columns:1fr; } }
+@media(max-width:1100px) { .habit-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:960px) {
+  .habit-daily-row { grid-template-columns:minmax(0,1fr); gap:16px; }
+  .habit-daily-binary { justify-content:flex-start; }
+}
+@media(max-width:650px) {
+  .habit-daily-extras { grid-template-columns:minmax(0,1fr); }
+}
 @media(max-width:650px) { .habit-tracker { gap:18px; } .habit-tracker .surface-card { padding:20px; } .habit-dashboard-heading,.habit-toolbar { align-items:start; flex-direction:column; } .habit-fields,.habit-progress-controls .habit-fields { grid-template-columns:1fr; } .habit-tracker .section-heading { flex-wrap:wrap; } .habit-row-heading { gap:10px; } .habit-row-heading h3 { font-size:17px; } .habit-row-heading p { font-size:13px; } .habit-heatmap { gap:4px; } .habit-date { border-radius:7px; padding:7px 3px; min-height:80px; gap:6px; } .habit-date span,.habit-date small { font-size:9px; } .habit-week-label { font-size:10px; } .habit-calendar-heading { gap:8px; flex-wrap:wrap; } .habit-day-detail li { flex-direction:column; gap:5px; } .habit-streak-row > strong { flex-basis:100%; } .habit-progress-summary { gap:22px; } .habit-pause { flex-wrap:wrap; } .habit-pause .field { flex-basis:42%; } .habit-metrics .metric-card { padding:18px 14px; } .habit-metrics .metric-value { font-size:32px; } }
