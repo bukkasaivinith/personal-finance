@@ -3,12 +3,12 @@ import { ArrowLeft, Banknote, ChevronRight, Landmark, Pencil, PiggyBank, Plus, S
 import { CategoryEmojiPicker } from '@/components/category-emoji-picker';
 import { DatePicker } from '@/components/date-picker';
 import { Select } from '@/components/select';
-import { EmptyPanel, Metric, ModalShell, SectionHeading } from '@/components/ui';
+import { EmptyPanel, ModalShell, SectionHeading } from '@/components/ui';
 import { RupeeInput } from '@/components/rupee-input';
 import { formatMoney } from '@/lib/finance';
 import {
-  deleteSavingsEntry, loadSavingsBalances, loadSavingsEntries, loadSavingsLocations, saveSavingsEntry, savingsLocations,
-  type CustomSavingsLocation, type SavingsBalance, type SavingsDraft, type SavingsEntry, type SavingsLocation,
+  deleteSavingsEntry, loadSavingsEntries, loadSavingsLocations, saveSavingsEntry, savingsLocations,
+  type CustomSavingsLocation, type SavingsDraft, type SavingsEntry, type SavingsLocation,
 } from '@/lib/savings-api';
 import { SavingsAccountHistory } from '@/components/savings-account-history';
 import { SavingsLocationsManager } from '@/components/savings-locations';
@@ -21,30 +21,6 @@ const lastActivityDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolk
 
 function totalInRupees(amounts: number[]): number {
   return amounts.reduce((total, amount) => total + Math.round(amount * 100), 0) / 100;
-}
-
-export function SavingsBalanceMetric() {
-  const [balances, setBalances] = useState<SavingsBalance[]>();
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    void loadSavingsBalances().then((result) => {
-      if (active) setBalances(result);
-    }).catch((caught: unknown) => {
-      if (active) setError(caught instanceof Error ? caught.message : 'Could not load savings.');
-    });
-    return () => { active = false; };
-  }, []);
-
-  const breakdown = balances?.map(({ storage_type, balance }) =>
-    `${savingsLocations[storage_type]} ${formatMoney(balance)}`).join(' · ');
-  return <Metric
-    label="Savings balance"
-    value={balances ? formatMoney(totalInRupees(balances.map((row) => row.balance))) : '—'}
-    foot={error || breakdown || (balances ? 'No savings recorded' : 'Loading savings…')}
-    icon={<PiggyBank size={16} />}
-  />;
 }
 
 function SavingsForm({ ownerId, entry, locations, onSave, onLocationSaved, onLocationDeleted, onClose }: {

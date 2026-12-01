@@ -302,11 +302,11 @@ export function signedBalance(account: Account, transactions: Transaction[]): nu
   return balance;
 }
 
-export function accountBalanceAsOf(accounts: Account[], transactions: Transaction[], activity: AnalyticsTransaction[], cutoff: string | null = null, accountId = '') {
+export function accountBalanceAsOf(accounts: Account[], transactions: Transaction[], activity?: AnalyticsTransaction[], cutoff: string | null = null, accountId = '') {
   // Carry earlier movements forward to show the closing account balance.
   const history = transactions.filter((entry) => !cutoff || entry.date <= cutoff);
   const savingsChanges = new Map<string, number>();
-  for (const entry of activity) {
+  for (const entry of activity ?? []) {
     if (entry.kind !== 'savings' || !entry.toAccountId || entry.savingsActivity === 'opening'
       || (cutoff && entry.date > cutoff)) continue;
     const amount = Math.round(entry.amount * 100);
@@ -316,7 +316,7 @@ export function accountBalanceAsOf(accounts: Account[], transactions: Transactio
   return accounts.reduce((total, account) => {
     if (account.isLiability || account.ipoCustody || (accountId && accountId !== account.id)
       || (cutoff && account.openingBalanceDate > cutoff)) return total;
-    const savingsChange = (savingsChanges.get(account.id) ?? 0) / 100;
+    const savingsChange = activity ? (savingsChanges.get(account.id) ?? 0) / 100 : account.savingsChange;
     return total + Math.round(signedBalance({ ...account, savingsChange }, history) * 100);
   }, 0) / 100;
 }

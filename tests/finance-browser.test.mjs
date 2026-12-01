@@ -81,6 +81,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
   const page = await context.newPage();
   const rpcCalls = [];
   const rpcPaths = [];
+  const savingsHistoryPaths = [];
   const policyViolations = [];
   let ledgerError = false;
   let savingsSummaryMissing = false;
@@ -110,6 +111,9 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
         'access-control-allow-origin': '*', 'access-control-allow-methods': '*', 'access-control-allow-headers': '*',
       },
     });
+    if (request.method() === 'GET' && ['/rest/v1/savings_entries', '/rest/v1/savings_movements'].includes(url.pathname)) {
+      savingsHistoryPaths.push(new URL(request.frame().url()).pathname);
+    }
     if (url.pathname.endsWith('/token')) {
       const input = request.postDataJSON();
       if (input?.email === 'limited@example.test') return json({ msg: 'rate limit', code: 'over_request_rate_limit' }, 429);
@@ -189,7 +193,11 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
           accountChanges[entry.finance_account_id] = (accountChanges[entry.finance_account_id] ?? 0)
             + (entry.direction === 'deposit' ? -entry.amount : entry.amount);
         }
-        const balance = [...savings.values()].reduce((sum, entry) => sum + (entry.balance ?? entry.amount), 0);
+        const balance = [...savings.values()].reduce((sum, entry) => {
+          const netMovements = savingsMovements.filter((movement) => movement.savings_entry_id === entry.id)
+            .reduce((total, movement) => total + (movement.direction === 'deposit' ? movement.amount : -movement.amount), 0);
+          return sum + entry.amount + netMovements;
+        }, 0);
         return json({ balance, account_count: savings.size, account_changes: accountChanges });
       }
       if (name === 'record_savings_movement') {
@@ -251,7 +259,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
     }
     return json([], 200, { 'content-range': '*/0', 'access-control-expose-headers': 'content-range' });
   });
-  return { page, rpcCalls, rpcPaths, policyViolations, failLedger: () => { ledgerError = true; },
+  return { page, rpcCalls, rpcPaths, savingsHistoryPaths, policyViolations, failLedger: () => { ledgerError = true; },
     setSavingsSummaryMissing: (missing) => { savingsSummaryMissing = missing; },
     setSavingsWriteRejected: (rejected) => { rejectSavingsWrite = rejected; } };
 }
@@ -334,6 +342,7 @@ test('sidebar sections open on entry and expand independently from other pages',
   await sidebar.getByRole('button', { name: 'Collapse Personal Financing', exact: true }).click();
   assert.equal(await financePages.isVisible(), false);
   await sidebar.getByRole('link', { name: 'Habit Tracker', exact: true }).click();
+  await waitForHeading(page, 'Habit Tracker');
   await habitPages.waitFor();
   assert.equal(await financePages.isVisible(), false);
   assert.equal(await sidebar.locator('#investment-navigation').isVisible(), false);
@@ -447,6 +456,9 @@ test('production build opens protected routes, preserves history, clears sign-ou
   setSavingsSummaryMissing(true);
   const deepLink = await page.goto(origin + '/transactions');
   assert.equal(deepLink.headers()['x-content-type-options'], 'nosniff');
+  assert.equal(deepLink.headers()['x-frame-options'], 'DENY');
+  assert.equal(deepLink.headers()['cross-origin-opener-policy'], 'same-origin');
+  assert.equal(deepLink.headers()['access-control-allow-origin'], undefined);
   await waitForHeading(page, 'Welcome back');
   assert.deepEqual(rpcCalls, []);
   assert.equal(new URL(page.url()).pathname, '/transactions');
@@ -497,10 +509,10 @@ test('production build opens protected routes, preserves history, clears sign-ou
   await athletePages.getByRole('link', { name: 'Calendar', exact: true }).click();
   await page.waitForURL((url) => url.searchParams.get('tab') === 'calendar');
   const athleteRibbon = page.getByRole('navigation', { name: 'Athlete Hub pages', exact: true });
-  assert.equal(await athleteRibbon.getByRole('button', { name: 'Calendar', exact: true }).getAttribute('aria-current'), 'page');
+  await athleteRibbon.getByRole('button', { name: 'Calendar', exact: true }).and(page.locator('[aria-current="page"]')).waitFor();
   await athleteRibbon.getByRole('button', { name: 'Overview', exact: true }).click();
   await page.waitForURL((url) => !url.search);
-  assert.equal(await athletePages.getByRole('link', { name: 'Overview', exact: true }).getAttribute('aria-current'), 'page');
+  await athletePages.getByRole('link', { name: 'Overview', exact: true }).and(page.locator('[aria-current="page"]')).waitFor();
   await page.getByRole('button', { name: 'Add activity', exact: true }).click();
   await page.getByRole('dialog', { name: 'Add activity' }).getByRole('button', { name: 'Read screenshots', exact: true }).waitFor();
   const png = await page.evaluate(() => {
@@ -536,6 +548,10 @@ test('production build opens protected routes, preserves history, clears sign-ou
   assert.equal((await fetch(origin + '/assets/missing.js')).status, 404);
   assert.equal((await fetch(origin + '/manifest.webmanifest')).status, 200);
   assert.equal((await fetch(origin + '/sw.js')).status, 200);
+  for (const path of ['/.env', '/.env.production', '/.git/config', '/package-lock.json', '/src/App.tsx',
+    '/supabase/migrations/20261129140000_restore_platform_admin.sql', '/image.png']) {
+    assert.equal((await fetch(origin + path)).status, 404, path);
+  }
   assert.deepEqual(await page.evaluate(() => window.__financePolicyViolations), []);
   assert.deepEqual(policyViolations, []);
 });
@@ -567,7 +583,7 @@ test('finance entry screens use three fixed types and preserve legacy records', 
     }],
     rejectWrite: true,
   };
-  const { page } = await newPage(browser, [{ ...transaction, transaction_type_id: 'old-groceries', transaction_type_name: 'Legacy custom type' }],
+  const { page, rpcPaths } = await newPage(browser, [{ ...transaction, transaction_type_id: 'old-groceries', transaction_type_name: 'Legacy custom type' }],
     undefined, undefined, finance);
   await page.goto(origin + '/transactions');
   await signIn(page);
@@ -576,6 +592,8 @@ test('finance entry screens use three fixed types and preserve legacy records', 
   await legacy.getByRole('cell', { name: 'Expense', exact: true }).waitFor();
   assert.equal(await page.getByText('Legacy custom type', { exact: true }).count(), 0);
 
+  await openFinancePage(page, 'Dashboard');
+  await page.getByText('Received across all entries').waitFor();
   await page.getByRole('button', { name: 'Add transaction', exact: true }).first().click();
   const form = page.getByRole('dialog', { name: 'Add transaction' });
   const type = form.getByRole('combobox', { name: 'Type', exact: true });
@@ -602,10 +620,14 @@ test('finance entry screens use three fixed types and preserve legacy records', 
   await form.getByRole('button', { name: 'Save transaction' }).click();
   await form.getByText('This operation is unavailable for your account.').waitFor();
   finance.rejectWrite = false;
+  const beforeSaving = rpcPaths.length;
   await form.getByRole('button', { name: 'Save transaction' }).click();
   await form.waitFor({ state: 'hidden' });
+  const saved = page.getByRole('row').filter({ hasText: 'New groceries' }).getByRole('cell', { name: 'Expense', exact: true });
+  await saved.waitFor();
+  assert.ok(!rpcPaths.slice(beforeSaving).some(([name, path]) => name === 'get_finance_transaction_page' && path === '/'));
   await page.reload();
-  await page.getByRole('row').filter({ hasText: 'New groceries' }).getByRole('cell', { name: 'Expense', exact: true }).waitFor();
+  await saved.waitFor();
 
   await page.goto(origin + '/setup');
   await waitForHeading(page, 'Categories');
@@ -1245,7 +1267,7 @@ test('savings movements adjust selected accounts and appear in Analytics and Das
   ].map((account) => ({ ...account, opening_balance_date: '2026-01-01', is_liability: account.id === 'credit', is_active: true, deleted_at: null }));
   const savings = { id: 'holiday', name: 'Holiday', amount: 100, balance: 100, saved_on: '2026-11-01',
     storage_type: 'cash', storage_details: '', last_activity_at: '2026-11-01T00:00:00Z' };
-  const { page, setSavingsWriteRejected } = await newPage(browser, [], { openings: [savings], movements: [] },
+  const { page, savingsHistoryPaths, setSavingsWriteRejected } = await newPage(browser, [], { openings: [savings], movements: [] },
     undefined, { accounts: funding, types: [], categories: [], links: [], recurring: [] });
   await page.goto(origin + '/savings');
   await signIn(page);
@@ -1285,12 +1307,14 @@ test('savings movements adjust selected accounts and appear in Analytics and Das
   const dashboardPosition = page.locator('.metric-card').filter({ hasText: 'Net position' });
   await dashboardPosition.getByText('₹1,000', { exact: true }).waitFor();
   const allTimePosition = await dashboardPosition.locator('.metric-value').textContent();
+  assert.ok(!savingsHistoryPaths.includes('/'));
   await openFinancePage(page, 'Analysis');
   await page.getByRole('button', { name: 'All time', exact: true }).click();
   await page.getByRole('heading', { name: 'Savings by account' }).waitFor();
   await page.getByRole('button', { name: /Holiday \(Savings\).*₹300/ }).waitFor();
   await page.getByRole('cell', { name: 'Bank → Holiday (Savings)' }).waitFor();
   await page.getByRole('cell', { name: 'Holiday (Savings) → Wallet' }).waitFor();
+  assert.ok(savingsHistoryPaths.includes('/analytics'));
   const position = page.locator('.metric-card').filter({ hasText: 'Net position' });
   await position.getByText('₹1,000', { exact: true }).waitFor();
   assert.equal(await position.locator('.metric-value').textContent(), allTimePosition);

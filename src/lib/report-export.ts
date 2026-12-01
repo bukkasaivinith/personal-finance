@@ -19,7 +19,7 @@ function save(blob: Blob, filename: string) {
 
 function csvCell(value: Cell) {
   // In CSV, spreadsheet programs may interpret user-entered descriptions as formulas.
-  const safe = typeof value === 'string' && /^[\s\uFEFF]*[=+\-@]/u.test(value) ? "'" + value : String(value);
+  const safe = typeof value === 'string' && /^(?:[\t\r\n]|[\s\uFEFF]*[=+\-@＝＋－＠])/u.test(value) ? "'" + value : String(value);
   return '"' + safe.replace(/"/g, '""') + '"';
 }
 

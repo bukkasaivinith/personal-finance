@@ -1,9 +1,11 @@
+import { lazy, Suspense } from 'react';
 import { createBrowserRouter, Link, Outlet, RouterProvider } from 'react-router';
 import App from '@/App';
 import { AuthGate } from '@/components/auth-gate';
-import { MobileApp } from '@/components/mobile-app';
 import { AuthShell } from '@/components/auth-forms';
 import { financePageRoutes, mobilePath, viewPaths } from '@/lib/navigation';
+
+const MobileApp = lazy(() => import('@/components/mobile-app').then((module) => ({ default: module.MobileApp })));
 
 function ProtectedPages() {
   return <AuthGate><Outlet /></AuthGate>;
@@ -23,7 +25,7 @@ const router = createBrowserRouter([{
       element: <ProtectedPages />,
       children: [
         { element: <App />, children: financePageRoutes },
-        { path: mobilePath, element: <MobileApp /> },
+        { path: mobilePath, element: <Suspense fallback={<AuthShell><p role="status">Loading your workspace…</p></AuthShell>}><MobileApp /></Suspense> },
       ],
     },
     {

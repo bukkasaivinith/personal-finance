@@ -9,9 +9,9 @@ export function useFinanceData(workspaceOwnerId: string | null, scope: FinanceSc
   const active = useRef<Request | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (targetScope?: FinanceScope) => {
     const request = active.current;
-    if (!request) return;
+    if (!request || (targetScope && request.scope !== targetScope)) return;
     request.controller?.abort();
     const controller = new AbortController();
     request.controller = controller;

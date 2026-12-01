@@ -18,7 +18,7 @@ import { DatePicker } from '@/components/date-picker';
 import { RupeeInput } from '@/components/rupee-input';
 import { EmptyPanel, Metric, ProgressRow, SectionHeading } from '@/components/ui';
 import { ItemActions, StatusTag } from '@/components/item-actions';
-import { SavingsBalanceMetric } from '@/components/savings-view';
+import { loadSavingsBalances, savingsLocations, type SavingsBalance } from '@/lib/savings-api';
 import { AnalyticsTrend, DashboardCashFlow } from '@/components/finance-charts';
 import type { FinanceActions } from '@/lib/finance-actions';
 import {
@@ -594,6 +594,31 @@ export function TransactionsView({
       </>}
     </>
   );
+}
+
+function SavingsBalanceMetric() {
+  const [balances, setBalances] = useState<SavingsBalance[]>();
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void loadSavingsBalances().then((result) => {
+      if (active) setBalances(result);
+    }).catch((caught: unknown) => {
+      if (active) setError(caught instanceof Error ? caught.message : 'Could not load savings.');
+    });
+    return () => { active = false; };
+  }, []);
+
+  const totalPaise = balances?.reduce((total, { balance }) => total + Math.round(balance * 100), 0);
+  const breakdown = balances?.map(({ storage_type, balance }) =>
+    `${savingsLocations[storage_type]} ${formatMoney(balance)}`).join(' · ');
+  return <Metric
+    label="Savings balance"
+    value={totalPaise === undefined ? '—' : formatMoney(totalPaise / 100)}
+    foot={error || breakdown || (balances ? 'No savings recorded' : 'Loading savings…')}
+    icon={<PiggyBank size={16} />}
+  />;
 }
 
 export function AccountsView({

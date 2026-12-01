@@ -314,7 +314,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
     readRows(scope === 'investments' || Boolean(investmentId), withdrawalsQuery, signal),
     loadLegacyIpoLinks(workspaceOwnerId, signal),
     scope === 'setup' ? loadTransactionUsage(workspaceOwnerId, signal) : undefined,
-    scope === 'analytics' || scope === 'dashboard' ? loadAnalyticsSavingsActivity(workspaceOwnerId, signal) : undefined,
+    scope === 'analytics' ? loadAnalyticsSavingsActivity(workspaceOwnerId, signal) : undefined,
     scope === 'ledger' || scope === 'dashboard' ? loadFinanceSavingsSummary(signal) : undefined,
   ]);
 

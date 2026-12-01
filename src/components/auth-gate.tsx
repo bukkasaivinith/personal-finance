@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2 } from 'lucide-react';
 import { CompleteProfileForm, CreateAccountForm, ForgotPasswordForm, NewPasswordForm, SignInForm, AuthShell } from '@/components/auth-forms';
@@ -7,7 +7,9 @@ import { CurrentFinanceProfileContext } from '@/lib/current-finance-profile';
 import { activateCurrentSingleDeviceSession, endCurrentSingleDeviceSession, SESSION_REPLACED_NOTICE, validateCurrentSingleDeviceSession } from '@/lib/session-api';
 import { isFinanceTabSession, supabase } from '@/lib/supabase';
 import { browserSessionId } from '@/lib/session-identity';
-import { AdminWorkspace } from '@/components/admin-workspace';
+
+const AdminWorkspace = lazy(() => import('@/components/admin-workspace').then((module) => ({ default: module.AdminWorkspace })));
+const openingWorkspace = <AuthShell><p className="auth-status"><Loader2 size={18} className="auth-spin" /> Opening your workspace</p></AuthShell>;
 
 function profileNeedsName(profile: CurrentFinanceProfile | null): boolean {
   return !profile?.firstName || !profile.lastName;
@@ -77,8 +79,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
         await requireFinanceWorkspaceAccess();
         if (!active) return;
         await activateCurrentSingleDeviceSession();
-        await claimWorkspace();
-        const nextProfile = await loadCurrentFinanceProfile();
+        if (!active) return;
+        const [, nextProfile] = await Promise.all([claimWorkspace(), loadCurrentFinanceProfile()]);
         if (active) {
           setProfile(nextProfile);
           setVerifiedSessionId(sessionId);
@@ -136,9 +138,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return <SignInForm notice={notice} onForgot={() => setSignedOutPage('forgot')} onCreateAccount={() => setSignedOutPage('create')} />;
   }
   if (error || !sessionId) return <AuthShell><BrandlessError message={error || 'Your session is unavailable. Please sign in again.'} /></AuthShell>;
-  if (!ready || !profile || profile.id !== session.user.id) return <AuthShell><p className="auth-status"><Loader2 size={18} className="auth-spin" /> Opening your workspace</p></AuthShell>;
+  if (!ready || !profile || profile.id !== session.user.id) return openingWorkspace;
   if (profileNeedsName(profile)) return <CompleteProfileForm email={profile.email} onComplete={(firstName, lastName) => setProfile((current) => current ? { ...current, firstName, lastName } : current)} />;
-  return <CurrentFinanceProfileContext.Provider key={sessionId} value={profile}>{profile.isAdmin ? <AdminWorkspace userId={profile.id} /> : children}</CurrentFinanceProfileContext.Provider>;
+  return <CurrentFinanceProfileContext.Provider key={sessionId} value={profile}>
+    {profile.isAdmin
+      ? <Suspense fallback={openingWorkspace}><AdminWorkspace userId={profile.id} /></Suspense>
+      : children}
+  </CurrentFinanceProfileContext.Provider>;
 }
 
 function BrandlessError({ message }: { message: string }) {

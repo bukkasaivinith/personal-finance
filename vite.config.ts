@@ -19,6 +19,7 @@ export default defineConfig(({ mode, command }) => {
   return {
     appType: 'mpa',
     envPrefix: [],
+    build: { sourcemap: false },
     define: {
       'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(config.url),
       'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(config.key),

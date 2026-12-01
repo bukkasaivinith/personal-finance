@@ -1,25 +1,17 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatches, useNavigate } from 'react-router';
 import { ChevronDown, Home, IndianRupee, LogOut, Menu, MoreHorizontal, Plus, Settings, X } from 'lucide-react';
 import '@/components/finance-navigation.css';
 import { signOut } from '@/lib/auth-api';
 import { AddAccountModal, AddTransactionModal, EditAccountModal } from '@/components/finance-forms';
 import { AccountsView, AnalyticsView, DashboardView, TransactionsView } from '@/components/finance-views';
-import { GoalsView, RecurringView, SettingsView } from '@/components/planning-views';
-import { SavingsView } from '@/components/savings-view';
-import { InvestmentsView } from '@/components/investments-view';
-import { IpoPortfolio } from '@/components/ipo-portfolio';
-import { AthleteHub, AthletePreferencesButton } from '@/components/athlete-hub';
-import { AthleteActivityPage } from '@/components/athlete-activity-page';
-import { HabitTracker } from '@/components/habit-tracker';
 import { PageSwitcher } from '@/components/page-switcher';
 import { loadAthleteHubData } from '@/lib/athlete-api';
-import { SetupView } from '@/components/setup-views';
 import { EmptyPanel } from '@/components/ui';
 import { WorkspaceSettings } from '@/components/workspace-settings';
 import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
 import { createFinanceActions } from '@/lib/finance-actions';
-import { hasWorkspaceTransactions, loadFinanceData } from '@/lib/finance-api';
+import { hasWorkspaceTransactions, insertTransaction, loadFinanceData, processDueRecurringEntries } from '@/lib/finance-api';
 import { downloadReport } from '@/lib/report-export';
 import {
   isUsable,
@@ -38,6 +30,18 @@ import {
 import { athleteActivitiesPath, athleteTabPath, habitNavigation, pageCopy, readAthleteTab, sidebarNavigation, viewPaths, workspaceNavigation, type View } from '@/lib/navigation';
 import { useFinanceData } from '@/lib/use-finance-data';
 import { analyzeTransactions, emptyTransactionAnalysisFilters } from '@/lib/transaction-analysis';
+
+const GoalsView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.GoalsView })));
+const RecurringView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.RecurringView })));
+const SettingsView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.SettingsView })));
+const SavingsView = lazy(() => import('@/components/savings-view').then((module) => ({ default: module.SavingsView })));
+const InvestmentsView = lazy(() => import('@/components/investments-view').then((module) => ({ default: module.InvestmentsView })));
+const IpoPortfolio = lazy(() => import('@/components/ipo-portfolio').then((module) => ({ default: module.IpoPortfolio })));
+const AthleteHub = lazy(() => import('@/components/athlete-hub').then((module) => ({ default: module.AthleteHub })));
+const AthletePreferencesButton = lazy(() => import('@/components/athlete-hub').then((module) => ({ default: module.AthletePreferencesButton })));
+const AthleteActivityPage = lazy(() => import('@/components/athlete-activity-page').then((module) => ({ default: module.AthleteActivityPage })));
+const HabitTracker = lazy(() => import('@/components/habit-tracker').then((module) => ({ default: module.HabitTracker })));
+const SetupView = lazy(() => import('@/components/setup-views').then((module) => ({ default: module.SetupView })));
 
 type ModalKind = 'transaction' | 'account' | 'ipo' | 'ipo-demat';
 
@@ -70,10 +74,10 @@ export default function App() {
   const isFinancePage = workspaceNavigation.some((item) => item.id === activeView);
   const isHabitPage = habitNavigation.some((item) => item.id === activeView);
   const needsForms = !isHabitPage && !isAthletePage && activeView !== 'savings' && activeView !== 'ipo-demats' && activeView !== 'main-dashboard';
-  const finance = useFinanceData(needsForms ? activeOwnerId : null, scope);
-  const data = finance.data ?? emptyFinance;
+  const { data: financeData, loadError, refresh } = useFinanceData(needsForms ? activeOwnerId : null, scope);
+  const data = financeData ?? emptyFinance;
   const { accounts, transactions, categories, standardTypes, recurringEntries, investments, investmentTypes } = data;
-  const actions = useMemo(() => createFinanceActions(finance.refresh, activeOwnerId ?? ''), [finance.refresh, activeOwnerId]);
+  const actions = useMemo(() => createFinanceActions(refresh, activeOwnerId ?? ''), [refresh, activeOwnerId]);
   const [modal, setModal] = useState<ModalKind | null>(null);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
@@ -103,12 +107,16 @@ export default function App() {
   const usableCategories = useMemo(() => categories.filter(isUsable), [categories]);
   const summary = useMemo(() => summarizeMonth(transactions, selectedMonth), [transactions, selectedMonth]);
   const dashboardTotals = useMemo(() => {
-    const activity = data.analyticsTransactions ?? transactions;
+    if (activeView !== 'overview') return null;
+    const { income, expense } = analyzeTransactions(transactions, emptyTransactionAnalysisFilters);
     return {
-      ...analyzeTransactions(activity, emptyTransactionAnalysisFilters),
-      accountBalance: accountBalanceAsOf(accounts, transactions, activity),
+      income,
+      expense,
+      accountBalance: accountBalanceAsOf(accounts, transactions),
+      savingsBalance: data.savingsSummary?.balance ?? 0,
+      savingsAccountCount: data.savingsSummary?.accountCount ?? 0,
     };
-  }, [data.analyticsTransactions, transactions, accounts]);
+  }, [activeView, transactions, accounts, data.savingsSummary]);
   const flows = useMemo(() => monthlyFlows(transactions, [...monthOptions].reverse()), [transactions]);
   const position = useMemo(() => netPosition(accounts, transactions), [accounts, transactions]);
   const sorted = useMemo(() => sortByDate(transactions), [transactions]);
@@ -133,15 +141,19 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!activeOwnerId || isHabitPage || activeView === 'main-dashboard' || (needsForms && !finance.data) || recurringChecked) return;
+    if (!activeOwnerId || isHabitPage || activeView === 'main-dashboard' || (needsForms && !financeData) || recurringChecked) return;
     setRecurringChecked(true);
-    void actions.processDueRecurringEntries()
-      .then((generated) => { if (generated) showToast(`${generated} due recurring ${generated === 1 ? 'entry was' : 'entries were'} added.`); })
+    void processDueRecurringEntries()
+      .then(async (generated) => {
+        if (!generated) return refresh('recurring');
+        await refresh();
+        showToast(`${generated} due recurring ${generated === 1 ? 'entry was' : 'entries were'} added.`);
+      })
       .catch(() => {
         // A recurring rule is optional. The Recurring page gives the user a
         // visible retry button if processing is temporarily unavailable.
       });
-  }, [actions, activeOwnerId, activeView, finance.data, needsForms, recurringChecked, isHabitPage]);
+  }, [activeOwnerId, activeView, financeData, needsForms, recurringChecked, isHabitPage, refresh]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -181,7 +193,10 @@ export default function App() {
       showToast('Transaction updated. Balances and reports have been recalculated.');
       return;
     }
-    await actions.addTransaction(draft);
+    if (!activeOwnerId) throw new Error('Sign in again to save this transaction.');
+    await insertTransaction(draft, activeOwnerId);
+    // If navigation changes the scope, Transactions will load the saved record on entry.
+    await refresh('transactions');
     setModal(null);
     showToast('Transaction saved.');
     navigate('transactions');
@@ -204,7 +219,7 @@ export default function App() {
       .then((hasData) => { if (!controller.signal.aborted) setCanExportCsv(hasData); })
       .catch(() => { if (!controller.signal.aborted) setCanExportCsv(true); });
     return () => { controller.abort(); setCanExportCsv(false); };
-  }, [activeView, activeOwnerId, finance.data]);
+  }, [activeView, activeOwnerId, financeData]);
 
   useEffect(() => {
     const requests = exportRequests.current;
@@ -270,7 +285,7 @@ export default function App() {
     );
     switch (activeView) {
       case 'overview':
-        return (
+        return dashboardTotals && (
           <DashboardView
             accounts={usableAccounts}
             transactions={sorted}
@@ -368,6 +383,19 @@ export default function App() {
         return <SettingsView onExport={exportCsv} onExportAthleteData={exportAthleteData} hasData={canExportCsv && !exportingCsv} data={data} workspaceOwnerId={activeOwnerId ?? ''} workspaceControls={<WorkspaceSettings />} athletePreferences={<AthletePreferencesButton onNotify={showToast} />} />;
     }
   };
+
+  const recordsPanel = (
+    <div className="surface-card">
+      <EmptyPanel
+        icon={<IndianRupee size={20} />}
+        title={loadError ? 'We could not load your records' : 'Loading your records'}
+        description={loadError || 'This only takes a moment.'}
+        action={loadError ? (
+          <button className="secondary-button" type="button" onClick={() => void refresh()}>Try again</button>
+        ) : undefined}
+      />
+    </div>
+  );
 
   return (
     <div className="app-shell">
@@ -469,24 +497,9 @@ export default function App() {
 
         {isFinancePage && <PageSwitcher label="Personal Financing pages" items={workspaceNavigation} currentPage={currentPage} />}
 
-        {!needsForms || finance.data ? (
-          renderView()
-        ) : (
-          <div className="surface-card">
-            <EmptyPanel
-              icon={<IndianRupee size={20} />}
-              title={finance.loadError ? 'We could not load your records' : 'Loading your records'}
-              description={finance.loadError || 'This only takes a moment.'}
-              action={
-                finance.loadError ? (
-                  <button className="secondary-button" type="button" onClick={() => void finance.refresh()}>
-                    Try again
-                  </button>
-                ) : null
-              }
-            />
-          </div>
-        )}
+        <Suspense key={primaryView} fallback={recordsPanel}>
+          {!needsForms || financeData ? renderView() : recordsPanel}
+        </Suspense>
       </main>
 
       <nav className="mobile-nav" aria-label="Primary">
