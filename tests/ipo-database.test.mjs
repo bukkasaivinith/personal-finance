@@ -37,8 +37,9 @@ test('IPO accounting on the complete application migration history', async (t) =
  const adminMigration = '20261129140000_restore_platform_admin.sql';
  const adminActivityMigration = '20261129160000_platform_user_login_activity.sql';
  const habitMigration = '20261129180000_private_habit_tracker.sql';
- // The security hardening migration is tested separately after the complete history is applied.
- for (const name of (await readdir(directory)).filter(n => n.endsWith('.sql') && n !== '20261201110000_pin_admin_and_limit_uploads.sql').sort()) {
+ // Security hardening and finance reports are tested together after the complete history is applied.
+ const separateTests = ['20261201110000_pin_admin_and_limit_uploads.sql', '20261201130000_scale_finance_reads.sql'];
+ for (const name of (await readdir(directory)).filter(n => n.endsWith('.sql') && !separateTests.includes(n)).sort()) {
   if ([ownerMigration, disableIpoMigration, portfolioMigration, dematLotsMigration, editDematMigration, manageApplicationsMigration,
    allotmentDateMigration, savingsMigration, ipoResultsMigration, savingsHistoryMigration, ipoPresentValueMigration, ipoNotAllottedMigration,
    financeReadsMigration, savingsEmojiMigration, standardTypesMigration, privateWorkspacesMigration, linkedSavingsMigration, adminMigration, adminActivityMigration, habitMigration].includes(name)) continue; // Test each upgrade with existing data.

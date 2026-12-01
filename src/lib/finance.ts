@@ -1,3 +1,5 @@
+import type { FinanceScopeSummary } from '@/lib/finance-reports';
+
 export const transactionKinds = ['income', 'expense', 'transfer'] as const;
 export type TransactionKind = typeof transactionKinds[number];
 export const transactionKindLabels: Record<TransactionKind, string> = {
@@ -21,6 +23,8 @@ export type CategoryOption = ItemStatus & {
 
 export type Account = ItemStatus & {
   ipoCustody?: string | null;
+  postedBalance?: number;
+  transactionCount?: number;
   savingsChange?: number;
   id: string;
   name: string;
@@ -177,6 +181,7 @@ export type InvestmentDraft = {
 export type TransactionUsage = { categories: Record<string, number> };
 
 export type FinanceData = {
+  report?: FinanceScopeSummary | null;
   transactionUsage?: TransactionUsage;
   analyticsTransactions?: AnalyticsTransaction[];
   savingsSummary?: { balance: number; accountCount: number };
@@ -281,6 +286,7 @@ export function isUsable(item: ItemStatus & { ipoCustody?: string | null }): boo
 }
 
 export function signedBalance(account: Account, transactions: Transaction[]): number {
+  if (account.postedBalance !== undefined) return account.postedBalance;
   let balance = (account.isLiability ? -account.openingBalance : account.openingBalance) + (account.savingsChange ?? 0);
   for (const transaction of transactions) {
     if (transaction.date < account.openingBalanceDate) continue;

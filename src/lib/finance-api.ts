@@ -19,7 +19,9 @@ import {
   type TransactionDraft,
   type TransactionKind,
   isUsable,
+  recentMonthKeys,
 } from '@/lib/finance';
+import { loadFinanceScopeSummary, reportTransaction } from '@/lib/finance-reports';
 import { supabase } from '@/lib/supabase';
 import { publicApiError } from '@/lib/public-api-error';
 
@@ -123,7 +125,7 @@ function statusOf(row: StatusRow) {
   return { isActive: row.is_active, deletedAt: row.deleted_at };
 }
 
-export type FinanceScope = 'forms' | 'ledger' | 'dashboard' | 'transactions' | 'analytics' | 'recurring' | 'investments' | 'audit' | 'setup';
+export type FinanceScope = 'forms' | 'ledger' | 'dashboard' | 'transactions' | 'analytics' | 'recurring' | 'investments' | 'audit' | 'setup' | 'export';
 
 const pageSize = 1000;
 
@@ -296,8 +298,11 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
     withdrawalsQuery.eq('investment_id', investmentId);
   }
   if (investmentTypeId) investmentTypesQuery.eq('id', investmentTypeId);
+  const summary = ['dashboard', 'ledger', 'transactions', 'analytics', 'recurring'].includes(scope)
+    ? loadFinanceScopeSummary(scope, recentMonthKeys(1)[0], signal) : Promise.resolve(null);
+  const history = ['ledger', 'dashboard', 'transactions', 'analytics', 'recurring', 'export'].includes(scope) || recurringId || recordId('transactions');
   const [typeResult, categoryResult, linkResult, accountResult, transactionRows, budgetResult, recurringResult, investmentResult,
-    investmentTypeResult, withdrawalResult, ipoLinks, transactionUsage, savingsActivity, savingsSummary] = await Promise.all([
+    investmentTypeResult, withdrawalResult, ipoLinks, transactionUsage, savingsActivity, savingsSummary, report] = await Promise.all([
     readRows(true, typeQuery, signal),
     readRows(true, supabase.from('categories').select('id, name, emoji, parent_id, is_active, deleted_at', { count: 'exact' })
       .eq('user_id', workspaceOwnerId).order('created_at').order('id'), signal),
@@ -305,9 +310,8 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
       .eq('user_id', workspaceOwnerId).order('category_id').order('transaction_type_id'), signal),
     readRows(true, supabase.from('accounts').select('id, name, description, opening_balance, opening_balance_date, is_liability, is_active, deleted_at', { count: 'exact' })
       .eq('user_id', workspaceOwnerId).order('created_at').order('id'), signal),
-    scope === 'ledger' || scope === 'dashboard' || scope === 'transactions' || scope === 'analytics' || scope === 'recurring' || recurringId || recordId('transactions')
-      ? loadWorkspaceTransactions(workspaceOwnerId, signal, scope === 'recurring' || Boolean(recurringId), lookup)
-      : [],
+    history ? summary.then((data) => data ? []
+      : loadWorkspaceTransactions(workspaceOwnerId, signal, scope === 'recurring' || Boolean(recurringId), lookup)) : [],
     readRows(Boolean(budgetId), budgetsQuery, signal),
     readRows(scope === 'recurring' || Boolean(recurringId), recurringQuery, signal),
     readRows(scope === 'investments' || Boolean(investmentId), investmentsQuery, signal),
@@ -315,8 +319,9 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
     readRows(scope === 'investments' || Boolean(investmentId), withdrawalsQuery, signal),
     loadLegacyIpoLinks(workspaceOwnerId, signal),
     scope === 'setup' ? loadTransactionUsage(workspaceOwnerId, signal) : undefined,
-    scope === 'analytics' ? loadAnalyticsSavingsActivity(workspaceOwnerId, signal) : undefined,
+    scope === 'analytics' ? summary.then((data) => data ? undefined : loadAnalyticsSavingsActivity(workspaceOwnerId, signal)) : undefined,
     scope === 'ledger' || scope === 'dashboard' ? loadFinanceSavingsSummary(signal) : undefined,
+    summary,
   ]);
 
   const typeRows = typeResult as TransactionTypeRow[];
@@ -352,6 +357,8 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
   const custodyByAccount = new Map(ipoLinks.accounts?.map((link) => [link.id, link.custody]));
   const accounts: Account[] = accountRows.map((row) => ({
     ipoCustody: custodyByAccount.get(row.id),
+    postedBalance: report?.accounts?.[row.id]?.balance,
+    transactionCount: report?.accounts?.[row.id]?.usage,
     id: row.id,
     name: row.name,
     description: row.description ?? '',
@@ -394,6 +401,10 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
       transferDirection: row.visible_transfer_direction ?? null,
     };
   });
+  for (const row of report?.dashboard?.recent ?? []) {
+    const transaction = reportTransaction(row);
+    if (transaction.kind !== 'savings') transactions.push(transaction);
+  }
 
   const budgets: Budget[] = budgetRows.map((row) => ({
     id: row.id,
@@ -424,7 +435,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
     endDate: row.end_date,
     monthDay: row.month_day,
     isActive: row.is_active,
-    lastProcessedDate: lastProcessedByEntry.get(row.id) ?? null,
+    lastProcessedDate: report?.lastProcessed?.[row.id] ?? lastProcessedByEntry.get(row.id) ?? null,
   }));
 
   const withdrawalsByInvestment = new Map<string, { capital: number; profit: number; total: number }>();
@@ -465,7 +476,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
     .map((row) => ({ id: row.id, name: row.name }));
 
   const analyticsTransactions = savingsActivity && [...transactions, ...savingsActivity];
-  return { standardTypes, categories, accounts, transactions, budgets, recurringEntries, investments, investmentTypes, transactionUsage, analyticsTransactions, savingsSummary };
+  return { standardTypes, categories, accounts, transactions, budgets, recurringEntries, investments, investmentTypes, transactionUsage, analyticsTransactions, savingsSummary, report };
 }
 
 export async function insertCategory(input: {

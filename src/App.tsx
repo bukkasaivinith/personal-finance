@@ -105,10 +105,15 @@ export default function App() {
 
   const usableAccounts = useMemo(() => accounts.filter(isUsable), [accounts]);
   const usableCategories = useMemo(() => categories.filter(isUsable), [categories]);
-  const summary = useMemo(() => summarizeMonth(transactions, selectedMonth), [transactions, selectedMonth]);
+  const dashboard = data.report?.dashboard;
+  const spendingCategories = useMemo(() => dashboard
+    ? dashboard.categories.map(({ name, total }) => ({
+      name, total, share: Math.round((total / (dashboard.flows.find(({ month }) => month.slice(0, 7) === selectedMonth)?.expense || 1)) * 100),
+    }))
+    : summarizeMonth(transactions, selectedMonth).categories, [dashboard, transactions, selectedMonth]);
   const dashboardTotals = useMemo(() => {
     if (activeView !== 'overview') return null;
-    const { income, expense } = analyzeTransactions(transactions, emptyTransactionAnalysisFilters);
+    const { income, expense } = dashboard ?? analyzeTransactions(transactions, emptyTransactionAnalysisFilters);
     return {
       income,
       expense,
@@ -116,8 +121,13 @@ export default function App() {
       savingsBalance: data.savingsSummary?.balance ?? 0,
       savingsAccountCount: data.savingsSummary?.accountCount ?? 0,
     };
-  }, [activeView, transactions, accounts, data.savingsSummary]);
-  const flows = useMemo(() => monthlyFlows(transactions, [...monthOptions].reverse()), [transactions]);
+  }, [activeView, dashboard, transactions, accounts, data.savingsSummary]);
+  const flows = useMemo(() => dashboard
+    ? [...monthOptions].reverse().map((month) => {
+      const flow = dashboard.flows.find((entry) => entry.month.slice(0, 7) === month);
+      return { month, income: flow?.income ?? 0, expense: flow?.expense ?? 0 };
+    })
+    : monthlyFlows(transactions, [...monthOptions].reverse()), [dashboard, transactions]);
   const position = useMemo(() => netPosition(accounts, transactions), [accounts, transactions]);
   const sorted = useMemo(() => sortByDate(transactions), [transactions]);
   const visibleTransactions = useMemo(() => {
@@ -237,7 +247,7 @@ export default function App() {
     exportRequests.current.add(request);
     setExportingCsv(true);
     try {
-      const ledger = await loadFinanceData(activeOwnerId, 'transactions', request.signal);
+      const ledger = await loadFinanceData(activeOwnerId, 'export', request.signal);
       if (request.signal.aborted) return;
       const rows = sortByDate(ledger.transactions).map((transaction) => [
         transaction.date, transaction.time ?? '', transaction.name, transactionKindLabels[transaction.kind],
@@ -294,7 +304,7 @@ export default function App() {
           <DashboardView
             accounts={usableAccounts}
             transactions={sorted}
-            summary={summary}
+            categories={spendingCategories}
             totals={dashboardTotals}
             flows={flows}
             userName={profile?.firstName ?? undefined}
@@ -308,6 +318,7 @@ export default function App() {
       case 'transactions':
         return (
           <TransactionsView
+            report={data.report}
             transactions={visibleTransactions}
             allTransactions={sorted}
             searchQuery={searchQuery}
@@ -341,7 +352,7 @@ export default function App() {
           />
         );
       case 'analytics':
-        return <AnalyticsView transactions={data.analyticsTransactions ?? transactions} accounts={accounts} accountTransactions={transactions} />;
+        return <AnalyticsView transactions={data.analyticsTransactions ?? transactions} accounts={accounts} accountTransactions={transactions} report={data.report} />;
       case 'savings':
         return <SavingsView key={activeOwnerId} ownerId={activeOwnerId ?? ''} onNotify={showToast} />;
       case 'goals':
@@ -349,6 +360,7 @@ export default function App() {
       case 'recurring':
         return (
           <RecurringView
+            report={data.report}
             entries={recurringEntries}
             transactions={transactions}
             categories={categories}

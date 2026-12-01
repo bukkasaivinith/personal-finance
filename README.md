@@ -50,6 +50,8 @@ The build intentionally stops if either required environment variable is missing
 
 The SQL migrations in `supabase/migrations` define the finance tables and audit trail. Apply any unapplied migrations to the same Supabase project before testing the deployed app.
 
+For large transaction histories, apply [20261201130000_scale_finance_reads.sql](supabase/migrations/20261201130000_scale_finance_reads.sql) in **Supabase → SQL Editor** after the security migration below. Dashboard, Accounts, Transactions, and Analysis use the new database summaries and pagination once this migration is installed.
+
 For the secured-workspace, recurring automation, transaction editing, and activity-log release, run [20261110120000_secure_workspaces_and_automation.sql](supabase/migrations/20261110120000_secure_workspaces_and_automation.sql) once in **Supabase → SQL Editor**:
 
 1. Open the file and copy its complete contents.

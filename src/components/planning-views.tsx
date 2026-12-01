@@ -8,6 +8,7 @@ import { RupeeInput } from '@/components/rupee-input';
 import { EmptyPanel, Metric, ModalShell, SectionHeading } from '@/components/ui';
 import type { FinanceActions } from '@/lib/finance-actions';
 import { loadActivityEvents, loadFinanceData } from '@/lib/finance-api';
+import { loadAllFinanceRows, useFinanceReport, type FinanceScopeSummary } from '@/lib/finance-reports';
 import {
   AVERAGE_DAYS_PER_MONTH,
   addDays,
@@ -184,6 +185,7 @@ function RecurringModal({
 export function RecurringView({
   entries,
   transactions,
+  report,
   categories,
   accounts,
   standardTypes,
@@ -192,6 +194,7 @@ export function RecurringView({
 }: {
   entries: RecurringEntry[];
   transactions: Transaction[];
+  report?: FinanceScopeSummary | null;
   categories: CategoryOption[];
   accounts: Account[];
   standardTypes: StandardTransactionType[];
@@ -207,6 +210,21 @@ export function RecurringView({
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const accountById = useMemo(() => new Map(accounts.map((item) => [item.id, item])), [accounts]);
   const today = todayKey();
+  const upcomingEnd = addDays(today, 29);
+  const scheduleBounds = useMemo(() => monthBounds(scheduleMonth), [scheduleMonth]);
+  const postedRequest = useMemo(() => report ? async (signal: AbortSignal) => {
+    const [upcoming, month] = await Promise.all([
+      loadAllFinanceRows({ source: 'scheduled', from: today, to: upcomingEnd }, false, signal),
+      loadAllFinanceRows({ source: 'scheduled', from: scheduleBounds.start, to: scheduleBounds.end }, false, signal),
+    ]);
+    return {
+      upcoming: upcoming.filter((row): row is Transaction => row.kind !== 'savings'),
+      month: month.filter((row): row is Transaction => row.kind !== 'savings'),
+    };
+  } : null, [report, scheduleBounds, today, upcomingEnd]);
+  const posted = useFinanceReport(postedRequest);
+  const upcomingTransactions = posted.data?.upcoming ?? transactions;
+  const monthTransactions = posted.data?.month ?? transactions;
 
   const activeExpenseEntries = useMemo(
     () => entries.filter((entry) => entry.isActive && entry.kind === 'expense'),
@@ -225,9 +243,9 @@ export function RecurringView({
   const netMonthlyCashFlow = monthlyIncome - monthlyExpense;
 
   const upcoming = useMemo(
-    () => scheduledOccurrences(entries, transactions, today, addDays(today, 29))
+    () => scheduledOccurrences(entries, upcomingTransactions, today, upcomingEnd)
       .filter((occurrence) => occurrence.kind === 'expense' && occurrence.status === 'scheduled'),
-    [entries, transactions, today],
+    [entries, upcomingTransactions, today, upcomingEnd],
   );
   const upcomingSeven = useMemo(
     () => upcoming.filter((occurrence) => occurrence.date <= addDays(today, 6)),
@@ -270,7 +288,6 @@ export function RecurringView({
   }, [distribution]);
   const selectedDistribution = distribution.find((item) => item.id === selectedDistributionId) ?? null;
 
-  const scheduleBounds = useMemo(() => monthBounds(scheduleMonth), [scheduleMonth]);
   const scheduleMonthLabel = useMemo(
     () => new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(new Date(`${scheduleBounds.start}T12:00:00`)),
     [scheduleBounds.start],
@@ -278,14 +295,14 @@ export function RecurringView({
   const scheduleDays = useMemo(() => calendarDaysForMonth(scheduleBounds.start), [scheduleBounds.start]);
   const scheduledExpensesByDate = useMemo(() => {
     const grouped = new Map<string, ReturnType<typeof scheduledOccurrences>>();
-    for (const occurrence of scheduledOccurrences(entries, transactions, scheduleBounds.start, scheduleBounds.end)) {
+    for (const occurrence of scheduledOccurrences(entries, monthTransactions, scheduleBounds.start, scheduleBounds.end)) {
       if (occurrence.kind !== 'expense') continue;
       const items = grouped.get(occurrence.date) ?? [];
       items.push(occurrence);
       grouped.set(occurrence.date, items);
     }
     return grouped;
-  }, [entries, transactions, scheduleBounds]);
+  }, [entries, monthTransactions, scheduleBounds]);
   const scheduledExpenseCount = useMemo(
     () => [...scheduledExpensesByDate.values()].reduce((total, occurrences) => total + occurrences.length, 0),
     [scheduledExpensesByDate],
@@ -365,7 +382,7 @@ export function RecurringView({
           <Metric label="Average daily commitment" value={formatMoney(monthlyExpense / AVERAGE_DAYS_PER_MONTH)} foot="Monthly total ÷ 30.4375 days" icon={<CalendarDays size={17} />} />
           <Metric label="Monthly recurring income" value={formatMoney(monthlyIncome)} foot={`${activeIncomeEntries.length} active income ${activeIncomeEntries.length === 1 ? 'entry' : 'entries'}`} icon={<Repeat2 size={17} />} />
           <Metric label="Net recurring cash flow" value={formatMoney(netMonthlyCashFlow)} foot={netMonthlyCashFlow >= 0 ? 'Positive monthly recurring cash flow' : 'Recurring expenses exceed recurring income'} icon={<PiggyBank size={17} />} />
-          <Metric label="Upcoming payments" value={String(upcoming.length)} foot={upcoming.length ? `${formatMoney(upcomingSevenAmount)} in 7 days · ${formatMoney(upcomingThirtyAmount)} in 30 days · next ${formatDate(upcoming[0].date)}` : 'No future recurring debits scheduled'} icon={<CalendarDays size={17} />} />
+          <Metric label="Upcoming payments" value={posted.loading || posted.error ? '—' : String(upcoming.length)} foot={posted.loading ? 'Loading scheduled payments…' : posted.error || (upcoming.length ? `${formatMoney(upcomingSevenAmount)} in 7 days · ${formatMoney(upcomingThirtyAmount)} in 30 days · next ${formatDate(upcoming[0].date)}` : 'No future recurring debits scheduled')} icon={<CalendarDays size={17} />} />
         </div>
 
         <div className="recurring-analytics-grid">
@@ -392,7 +409,7 @@ export function RecurringView({
               <button type="button" aria-label="Next month" onClick={() => setScheduleMonth((current) => shiftMonthBounds(current, 1).start)}><ChevronRight size={17} /></button>
             </div>
           </div>
-          <div className="recurring-month-scroll">
+          {posted.error ? <p className="form-error" role="alert">{posted.error}</p> : posted.loading ? <p role="status">Loading scheduled dates…</p> : <div className="recurring-month-scroll">
             <div className="recurring-month-weekdays" aria-hidden="true">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => <span key={day}>{day}</span>)}</div>
             <div className="recurring-month-grid">
               {scheduleDays.map((day) => {
@@ -409,8 +426,8 @@ export function RecurringView({
                 );
               })}
             </div>
-          </div>
-          {scheduledExpenseCount === 0 ? <p className="recurring-calendar-empty">No active recurring expenses are scheduled for {scheduleMonthLabel}.</p> : <p className="recurring-calendar-note">{scheduledExpenseCount} scheduled recurring expense{scheduledExpenseCount === 1 ? '' : 's'} in {scheduleMonthLabel}. Processed entries use the lighter marker.</p>}
+          </div>}
+          {!posted.loading && !posted.error && (scheduledExpenseCount === 0 ? <p className="recurring-calendar-empty">No active recurring expenses are scheduled for {scheduleMonthLabel}.</p> : <p className="recurring-calendar-note">{scheduledExpenseCount} scheduled recurring expense{scheduledExpenseCount === 1 ? '' : 's'} in {scheduleMonthLabel}. Processed entries use the lighter marker.</p>)}
         </section>
 
       </section>

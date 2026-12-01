@@ -48,7 +48,10 @@ export function transactionAnalysisRange(period: Exclude<AnalysisPeriod, 'custom
 
 const byName = (a: [string, string], b: [string, string]) => a[1].localeCompare(b[1]);
 
-export function transactionAnalysisOptions(transactions: AnalyticsTransaction[]) {
+export type AnalyticsFacet = Pick<AnalyticsTransaction, 'accountId' | 'accountName' | 'toAccountId' |
+  'toAccountName' | 'categoryId' | 'categoryName' | 'kind' | 'source'>;
+
+export function transactionAnalysisOptions(transactions: AnalyticsFacet[]) {
   const categories = new Map<string, string>();
   const accounts = new Map<string, string>();
   for (const transaction of transactions) {
@@ -60,7 +63,7 @@ export function transactionAnalysisOptions(transactions: AnalyticsTransaction[])
   return { categories: [...categories].sort(byName), accounts: [...accounts].sort(byName) };
 }
 
-function matchesAnalyticsFilter(transaction: AnalyticsTransaction, key: keyof AnalyticsFilters, value: string): boolean {
+function matchesAnalyticsFilter(transaction: AnalyticsFacet, key: keyof AnalyticsFilters, value: string): boolean {
   if (value === emptyAnalyticsFilters[key]) return true;
   switch (key) {
     case 'account': return transaction.accountId === value || transaction.toAccountId === value;
@@ -70,7 +73,7 @@ function matchesAnalyticsFilter(transaction: AnalyticsTransaction, key: keyof An
   }
 }
 
-export function reconcileAnalyticsFilters(transactions: AnalyticsTransaction[], selected: AnalyticsFilters): AnalyticsFilters {
+export function reconcileAnalyticsFilters(transactions: AnalyticsFacet[], selected: AnalyticsFilters): AnalyticsFilters {
   let matching = transactions;
   let filters = selected;
   // When the date range changes, retain compatible filters in the order they appear on screen.
@@ -83,7 +86,7 @@ export function reconcileAnalyticsFilters(transactions: AnalyticsTransaction[], 
   return filters;
 }
 
-export function analyticsFilterOptions(transactions: AnalyticsTransaction[], filters: AnalyticsFilters) {
+export function analyticsFilterOptions(transactions: AnalyticsFacet[], filters: AnalyticsFilters) {
   const choices = (field: keyof AnalyticsFilters) => transactions.filter((transaction) =>
     analyticsFilterKeys.every((key) => key === field || matchesAnalyticsFilter(transaction, key, filters[key])));
   const kinds = new Set(choices('kind').map((transaction) => transaction.kind));

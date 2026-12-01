@@ -13,7 +13,7 @@ type Snapshot = {
 };
 
 const compatibleScopes: Partial<Record<FinanceScope, FinanceScope[]>> = {
-  dashboard: ['dashboard', 'ledger'],
+  dashboard: ['dashboard'],
   ledger: ['dashboard', 'ledger'],
   transactions: ['transactions', 'dashboard', 'ledger', 'analytics'],
   analytics: ['analytics'],
@@ -26,7 +26,9 @@ function recentData(snapshot: Snapshot | null, scope: FinanceScope): FinanceData
   const cutoff = Date.now() - reuseForMs;
   for (const source of compatibleScopes[scope] ?? []) {
     const read = snapshot.reads[source];
-    if (read && read.loadedAt >= cutoff && (!newest || read.loadedAt > newest.loadedAt)) newest = read;
+    const matchesScope = source === scope || (scope === 'ledger' && source === 'dashboard');
+    if (read && (matchesScope || !read.data.report) && read.loadedAt >= cutoff
+      && (!newest || read.loadedAt > newest.loadedAt)) newest = read;
   }
   return newest?.data ?? null;
 }

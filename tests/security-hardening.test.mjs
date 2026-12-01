@@ -100,4 +100,88 @@ test('administrator approval and attachment rate limits are enforced by the data
   await signIn(owner);
   const activityId = await saveWorkout();
   assert.equal((await scalar('SELECT public.athlete_get_activity_page($1)', [activityId])).media.length, 1);
+
+  await t.test('finance reports keep 100,000 transactions on the database and protect each workspace', async (reportTest) => {
+    await db.exec('SELECT public.open_finance_workspace()');
+    const account = await scalar(`INSERT INTO public.accounts (user_id, name, opening_balance, opening_balance_date)
+      VALUES (auth.uid(), 'Test bank', 100, '2026-01-01') RETURNING id`);
+    await db.exec('RESET ROLE');
+    await db.exec('BEGIN; SET LOCAL session_replication_role = replica');
+    await db.query(`INSERT INTO public.transactions (user_id, name, transaction_type_id, transaction_kind,
+      transaction_type_name, account_id, account_name, amount, transaction_date, transaction_time)
+      SELECT $1, CASE WHEN n = 1 THEN 'Unique receipt 10%' ELSE 'Entry ' || n END,
+        CASE WHEN n % 2 = 0 THEN income.id ELSE expense.id END,
+        CASE WHEN n % 2 = 0 THEN 'income' ELSE 'expense' END,
+        CASE WHEN n % 2 = 0 THEN 'Income' ELSE 'Expense' END,
+        $2, 'Test bank', CASE WHEN n % 2 = 0 THEN 2 ELSE 1 END,
+        DATE '2026-01-01' + (n % 365), TIME '12:00' + n * INTERVAL '1 second'
+      FROM generate_series(1, 100000) n
+      CROSS JOIN public.transaction_types income
+      CROSS JOIN public.transaction_types expense
+      WHERE income.user_id = $1 AND income.is_standard AND income.kind = 'income'
+        AND expense.user_id = $1 AND expense.is_standard AND expense.kind = 'expense'`, [owner.userId, account]);
+    await db.exec('COMMIT; ANALYZE');
+    await signIn(owner);
+
+    const measure = async (name, sql, params) => {
+      const start = performance.now();
+      const result = await scalar(sql, params);
+      reportTest.diagnostic(`${name} took ${Math.round(performance.now() - start)} ms locally`);
+      return result;
+    };
+    const dashboard = await measure('Dashboard summary', "SELECT public.get_finance_scope('dashboard', DATE '2026-11-01')");
+    assert.equal(dashboard.dashboard.income, 100000);
+    assert.equal(dashboard.dashboard.expense, 50000);
+    assert.equal(dashboard.dashboard.recent.length, 4);
+    assert.deepEqual(dashboard.accounts[account], { balance: 50100, usage: 100000 });
+
+    const history = await measure('First page', 'SELECT public.get_finance_rows()');
+    assert.equal(history.total, 100000);
+    assert.equal(history.rows.length, 25);
+    const last = await scalar("SELECT public.get_finance_rows(p_offset => 99975, p_totals => false)");
+    assert.equal(last.rows.length, 25);
+    assert.ok(last.rows[0].date < history.rows.at(-1).date);
+    assert.ok((await scalar("SELECT public.get_finance_rows(p_offset => 100000)")).rows.length === 0);
+    const match = await measure('Search across all transactions', 'SELECT public.get_finance_rows($1)', [
+      { search: '10%', from: '', to: '', minAmount: '', maxAmount: '' },
+    ]);
+    assert.equal(match.total, 1);
+    assert.equal(match.rows[0].name, 'Unique receipt 10%');
+    const facets = await measure('Analysis filters', 'SELECT public.get_finance_facets()');
+    assert.equal(facets.facets.length, 2);
+    assert.equal(facets.from, '2026-01-01');
+    assert.equal(facets.to, '2026-12-31');
+    const analysis = await measure('All-time analysis', "SELECT public.get_finance_analysis('{}', NULL, 'month')");
+    assert.equal(analysis.total, history.total);
+    assert.equal(analysis.income, dashboard.dashboard.income);
+    assert.equal(analysis.expense, dashboard.dashboard.expense);
+    assert.equal(analysis.rows.length, 25);
+    assert.equal(analysis.trend.length, 24);
+    assert.equal(analysis.balances[account], 50100);
+
+    const savings = await scalar(`INSERT INTO public.savings_entries (name, amount, saved_on, storage_type)
+      VALUES ('Emergency fund', 50, '2026-01-01', 'cash') RETURNING id`);
+    await db.query("SELECT public.record_savings_movement($1, $2, 'deposit', 25, '', $3)", [savings, randomUUID(), account]);
+    const savingsReport = await scalar("SELECT public.get_finance_analysis($1, NULL, 'month')", [{ source: 'savings' }]);
+    assert.equal(savingsReport.total, 2);
+    assert.equal(savingsReport.savingsDeposits, 25);
+    assert.equal(savingsReport.balances[account], 50075);
+    assert.equal(savingsReport.groups.find(({ bucket }) => bucket === 'savings').total, 75);
+    const filteredRows = await scalar("SELECT public.get_finance_rows($1, true)", [
+      { account, source: 'savings', minAmount: '20', maxAmount: '30' },
+    ]);
+    assert.equal(filteredRows.total, 1);
+    assert.equal(filteredRows.rows[0].to_account_id, account);
+
+    await signIn(replacement);
+    assert.deepEqual((await scalar('SELECT public.get_finance_rows()')).rows, []);
+    assert.deepEqual((await scalar("SELECT public.get_finance_scope('ledger')")).accounts, {});
+    await assert.rejects(db.query('SELECT * FROM app_security.finance_ledger LIMIT 1'), { code: '42501' });
+    await db.exec('RESET ROLE; SET ROLE anon');
+    await assert.rejects(db.query('SELECT public.get_finance_rows()'), { code: '42501' });
+    await db.exec('RESET ROLE');
+    await db.query("UPDATE auth.sessions SET not_after = now() - interval '1 day' WHERE id = $1", [replacement.sessionId]);
+    await db.exec('SET ROLE authenticated');
+    await assert.rejects(db.query("SELECT public.get_finance_analysis('{}', NULL, 'day')"), { code: '28000' });
+  });
 });

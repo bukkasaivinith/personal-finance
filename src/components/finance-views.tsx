@@ -20,6 +20,7 @@ import { EmptyPanel, Metric, ProgressRow, SectionHeading } from '@/components/ui
 import { ItemActions, StatusTag } from '@/components/item-actions';
 import { loadSavingsBalances, savingsLocations, type SavingsBalance } from '@/lib/savings-api';
 import { AnalyticsTrend, DashboardCashFlow } from '@/components/finance-charts';
+import { financePageSize, loadFinancePage, loadFinanceFacets, loadFinanceAnalysis, useFinanceReport, loadAllFinanceRows, type FinanceScopeSummary, type FinancePage } from '@/lib/finance-reports';
 import type { FinanceActions } from '@/lib/finance-actions';
 import {
   formatDate,
@@ -32,7 +33,6 @@ import {
   type Account,
   type AnalyticsTransaction,
   type CategoryTotal,
-  type MonthSummary,
   type MonthlyFlow,
   type Transaction,
   type TransactionKind,
@@ -222,7 +222,7 @@ function CategoryBreakdown({ categories }: { categories: CategoryTotal[] }) {
 export function DashboardView({
   accounts,
   transactions,
-  summary,
+  categories,
   totals,
   flows,
   userName,
@@ -232,7 +232,7 @@ export function DashboardView({
 }: {
   accounts: Account[];
   transactions: Transaction[];
-  summary: MonthSummary;
+  categories: CategoryTotal[];
   totals: { income: number; expense: number; accountBalance: number; savingsBalance: number; savingsAccountCount: number };
   flows: MonthlyFlow[];
   userName?: string;
@@ -300,7 +300,7 @@ export function DashboardView({
               <p>Where this month's expenses went</p>
             </div>
           </div>
-          <CategoryBreakdown categories={summary.categories} />
+          <CategoryBreakdown categories={categories} />
         </div>
       </div>
 
@@ -355,7 +355,7 @@ export function DashboardView({
   );
 }
 
-const transactionPageSize = 25;
+const transactionPageSize = financePageSize;
 
 function TransactionPagination({ total, page, onPage }: { total: number; page: number; onPage: (page: number) => void }) {
   if (total <= transactionPageSize) return null;
@@ -395,16 +395,45 @@ function PagedTransactionTable({
   );
 }
 
-function TransactionAnalysis({ transactions }: { transactions: Transaction[] }) {
+function ReportTransactionPage({ data, error, page, onPage, onEdit, onDelete }: {
+  data?: FinancePage;
+  error?: string;
+  page: number;
+  onPage: (page: number) => void;
+  onEdit?: (transaction: Transaction) => void;
+  onDelete?: (transaction: Transaction) => void;
+}) {
+  const total = data?.total;
+  const lastPage = total === undefined ? page : Math.max(0, Math.ceil(total / transactionPageSize) - 1);
+  useEffect(() => {
+    if (page > lastPage) onPage(lastPage);
+  }, [lastPage, onPage, page]);
+  if (error) return <p className="form-error" role="alert">{error}</p>;
+  if (!data || page > lastPage) return <p className="card-note" role="status">Loading transactions…</p>;
+  return <>
+    <TransactionTable transactions={data.rows.filter((row) => row.kind !== 'savings')} onEdit={onEdit} onDelete={onDelete} />
+    <TransactionPagination total={data.total} page={page} onPage={onPage} />
+  </>;
+}
+
+function TransactionAnalysis({ transactions, report }: { transactions: Transaction[]; report?: FinanceScopeSummary | null }) {
   const [period, setPeriod] = useState<AnalysisPeriod>('month');
   const [filters, setFilters] = useState(emptyTransactionAnalysisFilters);
   const [page, setPage] = useState(0);
-  const { categories, accounts } = useMemo(() => transactionAnalysisOptions(transactions), [transactions]);
   const { from, to } = period === 'custom' ? filters : transactionAnalysisRange(period);
   const analysis = useMemo(
     () => analyzeTransactions(transactions, { ...filters, from, to }),
     [transactions, filters, from, to],
   );
+  const facetRequest = useMemo(() => report ? (signal: AbortSignal) => loadFinanceFacets('', '', false, signal) : null, [report]);
+  const facets = useFinanceReport(facetRequest);
+  const { categories, accounts } = useMemo(() => transactionAnalysisOptions(facets.data?.facets ?? transactions), [facets.data, transactions]);
+  const pageRequest = useMemo(() => report && !analysis.error
+    ? (signal: AbortSignal) => loadFinancePage({ ...filters, from, to }, page * transactionPageSize, signal)
+    : null, [report, analysis.error, filters, from, to, page]);
+  const result = useFinanceReport(pageRequest);
+  const totals = report ? result.data : analysis;
+  const matchCount = report ? result.data?.total : analysis.matches.length;
 
   function updateFilter<Key extends keyof TransactionAnalysisFilters>(key: Key, value: TransactionAnalysisFilters[Key]) {
     setFilters((current) => ({ ...current, [key]: value }));
@@ -425,9 +454,9 @@ function TransactionAnalysis({ transactions }: { transactions: Transaction[] }) 
   return (
     <div className="transaction-analysis">
       <div className="metrics-grid transaction-analysis-metrics" aria-live="polite">
-        <Metric label="Total income" value={analysis.error ? '—' : formatMoney(analysis.income)} foot="Matching income entries" icon={<ArrowDownLeft size={16} />} />
-        <Metric label="Total expenses" value={analysis.error ? '—' : formatMoney(analysis.expense)} foot="Matching expense entries" icon={<ArrowUpRight size={16} />} />
-        <Metric label="Money left" value={analysis.error ? '—' : formatMoney(analysis.balance)} foot="Income minus expenses" icon={<Wallet size={16} />} />
+        <Metric label="Total income" value={analysis.error || !totals ? '—' : formatMoney(totals.income)} foot="Matching income entries" icon={<ArrowDownLeft size={16} />} />
+        <Metric label="Total expenses" value={analysis.error || !totals ? '—' : formatMoney(totals.expense)} foot="Matching expense entries" icon={<ArrowUpRight size={16} />} />
+        <Metric label="Money left" value={analysis.error || !totals ? '—' : formatMoney(totals.income - totals.expense)} foot="Income minus expenses" icon={<Wallet size={16} />} />
       </div>
       <section className="surface-card transaction-analysis-filters" aria-labelledby="transaction-filters-title">
         <div className="card-title-row">
@@ -497,21 +526,25 @@ function TransactionAnalysis({ transactions }: { transactions: Transaction[] }) 
           </label>
         </div>
         {analysis.error ? <p role="alert" className="form-error">{analysis.error}</p> : null}
+        {facets.error ? <p role="alert" className="form-error">{facets.error}</p> : null}
       </section>
       <section className="surface-card" aria-labelledby="transaction-matches-title">
         <div className="card-title-row">
           <div>
             <h3 id="transaction-matches-title">Matching transactions</h3>
-            {!analysis.error ? <p>{analysis.matches.length} {analysis.matches.length === 1 ? 'entry' : 'entries'}</p> : null}
+            {!analysis.error && matchCount !== undefined ? <p>{matchCount} {matchCount === 1 ? 'entry' : 'entries'}</p> : null}
           </div>
         </div>
-        {analysis.error ? <p className="card-note">Adjust the filters to see matching entries.</p> : <PagedTransactionTable transactions={analysis.matches} page={page} onPage={setPage} />}
+        {analysis.error ? <p className="card-note">Adjust the filters to see matching entries.</p>
+          : report ? <ReportTransactionPage data={result.data} error={result.error} page={page} onPage={setPage} />
+          : <PagedTransactionTable transactions={analysis.matches} page={page} onPage={setPage} />}
       </section>
     </div>
   );
 }
 
 export function TransactionsView({
+  report,
   transactions,
   allTransactions,
   searchQuery,
@@ -522,6 +555,7 @@ export function TransactionsView({
   onEditTransaction,
   onDeleteTransaction,
 }: {
+  report?: FinanceScopeSummary | null;
   transactions: Transaction[];
   allTransactions: Transaction[];
   searchQuery: string;
@@ -535,6 +569,11 @@ export function TransactionsView({
   const [section, setSection] = useState<'history' | 'analysis'>('history');
   const [page, setPage] = useState(0);
   const analysisOpen = section === 'analysis';
+  const request = useMemo(() => report && !analysisOpen
+    ? (signal: AbortSignal) => loadFinancePage({ search: searchQuery, kind: filter }, page * transactionPageSize, signal, { historySearch: true })
+    : null, [report, analysisOpen, page, searchQuery, filter]);
+  const result = useFinanceReport(request);
+  const emptyLedger = report ? result.data?.hasAny === false : allTransactions.length === 0;
   return (
     <>
       <SectionHeading
@@ -550,8 +589,8 @@ export function TransactionsView({
         <button type="button" className={!analysisOpen ? 'active' : ''} aria-current={!analysisOpen ? 'page' : undefined} onClick={() => setSection('history')}>History</button>
         <button type="button" className={analysisOpen ? 'active' : ''} aria-current={analysisOpen ? 'page' : undefined} onClick={() => setSection('analysis')}>Analysis</button>
       </nav>
-      {analysisOpen ? <TransactionAnalysis transactions={allTransactions} /> : <>
-      {allTransactions.length === 0 ? (
+      {analysisOpen ? <TransactionAnalysis transactions={allTransactions} report={report} /> : <>
+      {emptyLedger ? (
         <div className="surface-card">
           <EmptyPanel
             icon={<FileText size={20} />}
@@ -588,7 +627,8 @@ export function TransactionsView({
               <option value="transfer">{transactionKindLabels.transfer}</option>
             </Select>
           </div>
-          <PagedTransactionTable transactions={transactions} page={page} onPage={setPage} onEdit={onEditTransaction} onDelete={onDeleteTransaction} />
+          {report ? <ReportTransactionPage data={result.data} error={result.error} page={page} onPage={setPage} onEdit={onEditTransaction} onDelete={onDeleteTransaction} />
+            : <PagedTransactionTable transactions={transactions} page={page} onPage={setPage} onEdit={onEditTransaction} onDelete={onDeleteTransaction} />}
         </div>
       )}
       </>}
@@ -676,7 +716,7 @@ export function AccountsView({
         ) : (
           <div className="account-list expanded">
             {ordered.map((account) => {
-              const usage = transactions.filter((t) => t.accountId === account.id || t.toAccountId === account.id).length;
+              const usage = account.transactionCount ?? transactions.filter((t) => t.accountId === account.id || t.toAccountId === account.id).length;
               return (
                 <AccountRow
                   key={account.id}
@@ -730,15 +770,35 @@ function statementAccount(transaction: AnalyticsTransaction): string {
   return transaction.toAccountName ? transaction.accountName + ' → ' + transaction.toAccountName : transaction.accountName;
 }
 
-function AnalyticsStatement({ rows }: { rows: AnalyticsTransaction[] }) {
+function AnalyticsStatement({ rows, total = rows.length, loadMore }: {
+  rows: AnalyticsTransaction[];
+  total?: number;
+  loadMore?: (offset: number, signal: AbortSignal) => Promise<AnalyticsTransaction[]>;
+}) {
   const [visibleCount, setVisibleCount] = useState(transactionPageSize);
+  const [additional, setAdditional] = useState<AnalyticsTransaction[]>([]);
+  const [error, setError] = useState('');
   const footer = useRef<HTMLParagraphElement>(null);
-  const end = Math.min(visibleCount, rows.length);
-  const hasMore = end < rows.length;
+  const loaded = loadMore ? rows.length + additional.length : rows.length;
+  const end = Math.min(visibleCount, loaded);
+  const hasMore = end < total;
+
+  useEffect(() => {
+    if (!loadMore || visibleCount <= loaded || !hasMore || error) return;
+    const controller = new AbortController();
+    void loadMore(loaded, controller.signal).then((page) => {
+      if (controller.signal.aborted) return;
+      if (page.length) setAdditional((current) => [...current, ...page]);
+      else setError('The statement changed. Refresh it to load the remaining entries.');
+    }).catch((caught: unknown) => {
+      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Could not load transactions.');
+    });
+    return () => controller.abort();
+  }, [loadMore, visibleCount, loaded, hasMore, error]);
 
   useEffect(() => {
     const target = footer.current;
-    if (!target || !hasMore) return;
+    if (!target || !hasMore || error || visibleCount > loaded) return;
 
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
@@ -747,7 +807,7 @@ function AnalyticsStatement({ rows }: { rows: AnalyticsTransaction[] }) {
     });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [end, hasMore]);
+  }, [end, error, hasMore, loaded, visibleCount]);
 
   if (!rows.length) return <p className="card-note">No transactions match these filters.</p>;
 
@@ -755,7 +815,7 @@ function AnalyticsStatement({ rows }: { rows: AnalyticsTransaction[] }) {
     <div className="finance-statement-scroll">
       <table className="finance-analytics-table">
         <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Type</th><th>Account</th><th>Source</th><th>Amount</th></tr></thead>
-        <tbody>{rows.slice(0, end).map((row) => (
+        <tbody>{(loadMore ? [...rows, ...additional] : rows.slice(0, end)).map((row) => (
           <tr key={row.id}>
             <td>{formatDate(row.date)}</td><td>{row.name}</td><td>{row.categoryName || '—'}</td><td>{row.kind === 'savings' ? '—' : transactionKindLabels[row.kind]}</td>
             <td>{statementAccount(row)}</td><td>{analyticsSources[row.source]}</td><td>{formatMoney(row.amount)}</td>
@@ -763,14 +823,16 @@ function AnalyticsStatement({ rows }: { rows: AnalyticsTransaction[] }) {
         ))}</tbody>
       </table>
     </div>
-    {rows.length > transactionPageSize ? <p className="card-note" role="status" ref={footer}>Showing {end} of {rows.length}</p> : null}
+    {total > transactionPageSize ? <p className="card-note" role="status" ref={footer}>Showing {end} of {total}</p> : null}
+    {error ? <div className="card-note"><p role="alert">{error}</p><button type="button" className="secondary-button" onClick={() => setError('')}>Try again</button></div> : null}
   </>;
 }
 
-export function AnalyticsView({ transactions, accounts, accountTransactions }: {
+export function AnalyticsView({ transactions, accounts, accountTransactions, report }: {
   transactions: AnalyticsTransaction[];
   accounts: Account[];
   accountTransactions: Transaction[];
+  report?: FinanceScopeSummary | null;
 }) {
   const [range, setRange] = useState<AnalyticsRange>('monthly');
   const monthly = rangeForPreset('monthly');
@@ -780,6 +842,8 @@ export function AnalyticsView({ transactions, accounts, accountTransactions }: {
   const [compare, setCompare] = useState(false);
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const exportRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => exportRequest.current?.abort(), []);
   const allDates = useMemo(() => {
     if (!transactions.length) return null;
     let from = transactions[0].date;
@@ -790,21 +854,30 @@ export function AnalyticsView({ transactions, accounts, accountTransactions }: {
     }
     return { from, to };
   }, [transactions]);
-  const activeRange = range === 'custom' ? { from: customFrom, to: customTo }
-    : range === 'all' ? allDates ?? monthly
-    : rangeForPreset(range);
+  const selectedRange = range === 'custom' ? { from: customFrom, to: customTo }
+    : range === 'all' ? { from: '', to: '' } : rangeForPreset(range);
+  const facetFrom = selectedRange.from;
+  const facetTo = selectedRange.to;
+  const facetRequest = useMemo(() => report && (range === 'all' || (facetFrom && facetTo && facetFrom <= facetTo))
+    ? (signal: AbortSignal) => loadFinanceFacets(facetFrom, facetTo, true, signal)
+    : null, [report, range, facetFrom, facetTo]);
+  const facets = useFinanceReport(facetRequest);
+  const bounds = facets.data?.from && facets.data.to ? { from: facets.data.from, to: facets.data.to } : null;
+  const activeRange = range === 'all' ? bounds ?? allDates ?? monthly : selectedRange;
   const { from, to } = activeRange;
   const validRange = Boolean(from && to && from <= to);
   const periodTransactions = useMemo(() => validRange
     ? analyzeTransactions(transactions, { ...emptyTransactionAnalysisFilters, from, to }).matches
     : [], [transactions, validRange, from, to]);
-  const filters = useMemo(() => reconcileAnalyticsFilters(periodTransactions, selectedFilters), [periodTransactions, selectedFilters]);
+  const periodFacets = facets.data?.facets ?? periodTransactions;
+  const filters = useMemo(() => report && !facets.data ? selectedFilters
+    : reconcileAnalyticsFilters(periodFacets, selectedFilters), [report, facets.data, periodFacets, selectedFilters]);
   if (validRange && filters !== selectedFilters) setFilters(filters);
 
-  const options = useMemo(() => analyticsFilterOptions(periodTransactions, filters), [periodTransactions, filters]);
+  const options = useMemo(() => analyticsFilterOptions(periodFacets, filters), [periodFacets, filters]);
   const analytics = useMemo(() => analyzeTransactions(periodTransactions, { ...emptyTransactionAnalysisFilters, ...filters, from, to }),
     [periodTransactions, filters, from, to]);
-  const accountBalance = useMemo(() => accountBalanceAsOf(accounts, accountTransactions, transactions,
+  const localBalance = useMemo(() => accountBalanceAsOf(accounts, accountTransactions, transactions,
     range === 'all' ? null : to, filters.account), [accounts, accountTransactions, transactions, range, to, filters.account]);
   const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 || 1);
   const months = Math.max(1, ((Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1) || 1);
@@ -812,10 +885,19 @@ export function AnalyticsView({ transactions, accounts, accountTransactions }: {
     const anchor = new Date(from + 'T12:00:00');
     return { from: dateOffset(anchor, -days), to: dateOffset(anchor, -1) };
   }, [from, days]);
-  const previous = useMemo(() => compare && validRange && range !== 'all'
+  const localPrevious = useMemo(() => !report && compare && validRange && range !== 'all'
     ? analyzeTransactions(transactions, { ...emptyTransactionAnalysisFilters, ...filters, ...previousRange }) : null,
-    [compare, validRange, range, transactions, filters, previousRange]);
-  const rollups = useMemo(() => {
+    [report, compare, validRange, range, transactions, filters, previousRange]);
+  const reportFilters = useMemo(() => ({ ...filters, from, to }), [filters, from, to]);
+  const reportRequest = useMemo(() => report && validRange && facets.data
+    ? (signal: AbortSignal) => loadFinanceAnalysis(
+      reportFilters, range === 'all' ? null : to, months > 36 ? 'year' : days > 62 ? 'month' : 'day',
+      compare && range !== 'all' ? previousRange : null, signal,
+    ) : null, [report, validRange, facets.data, reportFilters, range, to, months, days, compare, previousRange]);
+  const serverResult = useFinanceReport(reportRequest);
+  const remote = serverResult.data;
+  const previous = remote?.previous ?? localPrevious;
+  const localRollups = useMemo(() => {
     const categories = new Map<string, { name: string; amount: number }>();
     const types = new Map<string, { name: string; amount: number }>();
     const accounts = new Map<string, { name: string; amount: number }>();
@@ -843,31 +925,61 @@ export function AnalyticsView({ transactions, accounts, accountTransactions }: {
     }
     return { categories, types, accounts, savings, largestExpense, largestIncome, savingsDeposits: savingsDepositsPaise / 100 };
   }, [analytics.matches]);
-  const statement = useMemo(() => [...analytics.matches].sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? '')), [analytics.matches]);
-  const savingsRate = analytics.income ? Math.round((rollups.savingsDeposits / analytics.income) * 100) : null;
+  const rollups = useMemo(() => {
+    if (!remote) return localRollups;
+    const categories = new Map<string, { name: string; amount: number }>();
+    const types = new Map<string, { name: string; amount: number }>();
+    const accounts = new Map<string, { name: string; amount: number }>();
+    const savings = new Map<string, { name: string; amount: number }>();
+    const groups = { categories, types, accounts, savings };
+    for (const { bucket, id, name, total } of remote.groups) {
+      groups[bucket].set(id, {
+        name: bucket === 'types' ? transactionKindLabels[id as TransactionKind] : name,
+        amount: Math.round(total * 100),
+      });
+    }
+    return { ...groups, largestExpense: remote.largestExpense, largestIncome: remote.largestIncome, savingsDeposits: remote.savingsDeposits };
+  }, [localRollups, remote]);
+  const statement = useMemo(() => remote?.rows ?? [...analytics.matches].sort((a, b) => b.date.localeCompare(a.date)
+    || (b.time ?? '').localeCompare(a.time ?? '')), [remote, analytics.matches]);
+  const statementTotal = remote?.total ?? statement.length;
+  const loadMore = useMemo(() => report ? async (offset: number, signal: AbortSignal) =>
+    (await loadFinancePage(reportFilters, offset, signal, { savings: true, totals: false })).rows : undefined, [report, reportFilters]);
+  const { income, expense } = remote ?? analytics;
+  const accountBalance = remote ? accounts.reduce((total, account) =>
+    account.isLiability || account.ipoCustody || (filters.account && account.id !== filters.account)
+      ? total : total + Math.round((remote.balances[account.id] ?? 0) * 100), 0) / 100 : localBalance;
+  const savingsRate = income ? Math.round((rollups.savingsDeposits / income) * 100) : null;
   const invalid = analytics.error || (!from || !to ? 'Choose both dates.' : '');
 
   const exportStatement = async (format: 'csv' | 'xlsx' | 'pdf') => {
     setExporting(true);
     setExportError('');
+    const controller = new AbortController();
+    exportRequest.current = controller;
     const account = options.account.find(([id]) => id === filters.account)?.[1] ?? 'All accounts';
     const category = options.category.find(([id]) => id === filters.category)?.[1] ?? 'All categories';
-    const report: TableReport = {
-      title: 'Financial transaction statement', filename: 'transactions-' + from + '-to-' + to,
-      summary: [
-        formatDate(from) + ' – ' + formatDate(to),
-        [account, category, filters.kind === 'all' ? 'All types' : transactionKindLabels[filters.kind],
-          filters.source === 'all' ? 'All sources' : analyticsSources[filters.source]].join(' · '),
-        'Income ' + formatMoney(analytics.income) + ' · Expenses ' + formatMoney(analytics.expense) + ' · Net movement ' + formatMoney(analytics.balance),
-      ],
-      headers: ['Date', 'Description', 'Category', 'Type', 'Account', 'Source', 'Amount (INR)'],
-      rows: statement.map((row) => [row.date, row.name, row.categoryName ?? '', row.kind === 'savings' ? '' : transactionKindLabels[row.kind],
-        statementAccount(row), analyticsSources[row.source], row.amount]),
-      amountColumn: 6,
-    };
-    try { await downloadReport(report, format); }
-    catch (error) { setExportError(error instanceof Error ? error.message : 'Could not export this statement.'); }
-    finally { setExporting(false); }
+    try {
+      const rows = report ? await loadAllFinanceRows(reportFilters, true, controller.signal) : statement;
+      const output: TableReport = {
+        title: 'Financial transaction statement', filename: 'transactions-' + from + '-to-' + to,
+        summary: [
+          formatDate(from) + ' – ' + formatDate(to),
+          [account, category, filters.kind === 'all' ? 'All types' : transactionKindLabels[filters.kind],
+            filters.source === 'all' ? 'All sources' : analyticsSources[filters.source]].join(' · '),
+          'Income ' + formatMoney(income) + ' · Expenses ' + formatMoney(expense) + ' · Net movement ' + formatMoney(income - expense),
+        ],
+        headers: ['Date', 'Description', 'Category', 'Type', 'Account', 'Source', 'Amount (INR)'],
+        rows: rows.map((row) => [row.date, row.name, row.categoryName ?? '', row.kind === 'savings' ? '' : transactionKindLabels[row.kind],
+          statementAccount(row), analyticsSources[row.source], row.amount]),
+        amountColumn: 6,
+      };
+      if (!controller.signal.aborted) await downloadReport(output, format);
+    } catch (error) {
+      if (!controller.signal.aborted) setExportError(error instanceof Error ? error.message : 'Could not export this statement.');
+    } finally {
+      if (!controller.signal.aborted) setExporting(false);
+    }
   };
 
   return <>
@@ -892,21 +1004,22 @@ export function AnalyticsView({ transactions, accounts, accountTransactions }: {
       </div>
       {range !== 'all' ? <label className="recognition-check"><input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)} /> Compare with the previous period of equal length</label> : null}
     </div>
-    {invalid ? <p className="form-error" role="alert">{invalid}</p> : <>
+    {invalid || facets.error || serverResult.error ? <p className="form-error" role="alert">{invalid || facets.error || serverResult.error}</p>
+      : report && !remote ? <p className="card-note" role="status">Loading analysis…</p> : <>
       <div className="metrics-grid">
-        <Metric label="Income" value={formatMoney(analytics.income)} foot={previous ? 'Previous ' + formatMoney(previous.income) : 'Selected period'} icon={<ArrowDownLeft size={16} />} />
+        <Metric label="Income" value={formatMoney(income)} foot={previous ? 'Previous ' + formatMoney(previous.income) : 'Selected period'} icon={<ArrowDownLeft size={16} />} />
         <Metric label="Net position" value={formatMoney(accountBalance)} foot={range === 'all' ? 'Total money in accounts' : `Account balances as of ${formatDate(to)}`} icon={<Wallet size={16} />} />
-        <Metric label="Expenses" value={formatMoney(analytics.expense)} foot={previous ? 'Previous ' + formatMoney(previous.expense) : 'Selected period'} icon={<ArrowUpRight size={16} />} />
+        <Metric label="Expenses" value={formatMoney(expense)} foot={previous ? 'Previous ' + formatMoney(previous.expense) : 'Selected period'} icon={<ArrowUpRight size={16} />} />
         <Metric label="Savings rate" value={savingsRate === null ? '—' : savingsRate + '%'} foot={`${formatMoney(rollups.savingsDeposits)} added to Savings from other accounts${savingsRate === null ? ' · No income in this period' : ''}`} icon={<PiggyBank size={16} />} />
         <Metric label="Largest expense" value={rollups.largestExpense ? formatMoney(rollups.largestExpense.amount) : '—'} foot={rollups.largestExpense?.name ?? 'No expenses in this period'} icon={<ArrowUpRight size={16} />} />
         <Metric label="Largest income" value={rollups.largestIncome ? formatMoney(rollups.largestIncome.amount) : '—'} foot={rollups.largestIncome?.name ?? 'No income in this period'} icon={<ArrowDownLeft size={16} />} />
-        <Metric label="Daily average spend" value={formatMoney(analytics.expense / days)} foot={days + ' calendar days'} icon={<FileText size={16} />} />
-        <Metric label="Monthly average spend" value={formatMoney(analytics.expense / months)} foot={months + ' calendar months in range'} icon={<FileText size={16} />} />
+        <Metric label="Daily average spend" value={formatMoney(expense / days)} foot={days + ' calendar days'} icon={<FileText size={16} />} />
+        <Metric label="Monthly average spend" value={formatMoney(expense / months)} foot={months + ' calendar months in range'} icon={<FileText size={16} />} />
       </div>
       {previous ? <p className="form-hint">Comparison period · {formatDate(previousRange.from)} – {formatDate(previousRange.to)}
-        {previous.expense > 0 ? ' · Spending changed by ' + new Intl.NumberFormat('en-IN', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 1 }).format((analytics.expense - previous.expense) / previous.expense) : null}
+        {previous.expense > 0 ? ' · Spending changed by ' + new Intl.NumberFormat('en-IN', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 1 }).format((expense - previous.expense) / previous.expense) : null}
       </p> : null}
-      <AnalyticsTrend transactions={analytics.matches} from={from} to={to} days={days} months={months} />
+      <AnalyticsTrend transactions={remote?.trend ?? analytics.matches} from={from} to={to} days={days} months={months} />
       <div className="content-grid analytics-grid">
         {([
           ['Expenses by category', 'category', rollups.categories, 'No matching expenses.'],
@@ -921,13 +1034,13 @@ export function AnalyticsView({ transactions, accounts, accountTransactions }: {
           </section>)}
       </div>
       <section className="surface-card">
-        <div className="card-title-row"><div><h3>Transaction statement</h3><p>{statement.length} transactions in your filtered view</p></div>
+        <div className="card-title-row"><div><h3>Transaction statement</h3><p>{statementTotal} transactions in your filtered view</p></div>
           <div className="finance-export-actions">
             {([['csv', 'CSV'], ['xlsx', 'Excel'], ['pdf', 'Print / PDF']] as const).map(([format, label]) => <button className="secondary-button" key={format} type="button" disabled={exporting} onClick={() => void exportStatement(format)}>{label}</button>)}
           </div>
         </div>
         {exportError ? <p className="form-error" role="alert">{exportError}</p> : null}
-        <AnalyticsStatement key={JSON.stringify([from, to, filters])} rows={statement} />
+        <AnalyticsStatement key={JSON.stringify([from, to, filters, compare])} rows={statement} total={statementTotal} loadMore={loadMore} />
       </section>
     </>}
   </>;

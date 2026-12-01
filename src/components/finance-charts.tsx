@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { formatMoney, type AnalyticsTransaction, type MonthlyFlow } from '@/lib/finance';
+import { formatMoney, type MonthlyFlow } from '@/lib/finance';
+import type { FinanceTrendEntry } from '@/lib/finance-reports';
 
 const series = {
   income: 'Income',
@@ -33,7 +34,7 @@ function bucketLabel(key: string, grain: Grain, detailed: boolean, compactMonths
   return formatter.format(date);
 }
 
-function buildTrend(transactions: AnalyticsTransaction[], from: string, to: string, days: number, months: number) {
+function buildTrend(transactions: FinanceTrendEntry[], from: string, to: string, days: number, months: number) {
   const grain: Grain = months > 36 ? 'year' : days > 62 ? 'month' : 'day';
   const length = { day: 10, month: 7, year: 4 }[grain];
   const buckets = new Map<string, Bucket>();
@@ -172,7 +173,7 @@ function FinanceChart({ title, description, className, periods, grain, visibleSe
 }
 
 export function AnalyticsTrend({ transactions, from, to, days, months }: {
-  transactions: AnalyticsTransaction[];
+  transactions: FinanceTrendEntry[];
   from: string;
   to: string;
   days: number;
