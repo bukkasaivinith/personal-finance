@@ -59,7 +59,7 @@ export async function downloadHabitFile(file: HabitFile, ownerId: string) {
   if (error) fail(error);
   if (!data) throw new Error('This attachment is unavailable.');
   const bytes = Uint8Array.from(atob(data.content), (char) => char.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: file.mime }));
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = file.name;

@@ -41,11 +41,9 @@ The build intentionally stops if either required environment variable is missing
 
    ```text
    https://your-production-domain.vercel.app
-   https://your-production-domain.vercel.app/**
-   https://*-your-team-or-account-slug.vercel.app/**
    ```
 
-   Add any custom domain too. This is required for email confirmation and password-reset links, which return to the URL currently open in the browser.
+   Add the exact origin for each custom domain or trusted preview that will handle password resets. The app uses the origin of the page where the user requests the link.
 5. Redeploy after changing environment variables, then test sign-up/sign-in, password reset, and a create/read transaction flow.
 
 ## Database migrations
@@ -95,4 +93,23 @@ To show **Satellite** by default on workouts with GPS data, set `VITE_MAPTILER_K
 
 ## Security note
 
-The latest security migration replaces the earlier shared policies with authenticated, owner-only row-level security. Never add a `VITE_SUPABASE_SERVICE_ROLE_KEY`; browser code uses only the publishable/anon key. Legacy data is intentionally claimable once because old rows had no owner; make sure the intended owner signs in first after the migration.
+The browser uses the Supabase project URL and publishable key with owner-only row-level security. Keep service-role and secret API keys, database credentials, and SMTP passwords out of Vite variables and Git. Supabase Auth stores password hashes and enforces [authentication rate limits](https://supabase.com/docs/guides/auth/rate-limits).
+
+### Approve the administrator
+
+1. In Supabase **Authentication → Users**, copy the User UID for the administrator account you control.
+2. In **SQL Editor**, apply [20261201110000_pin_admin_and_limit_uploads.sql](supabase/migrations/20261201110000_pin_admin_and_limit_uploads.sql) after the Habit Tracker and Athlete Hub migrations.
+3. In a new SQL query, replace `YOUR_ADMIN_USER_UID` with that UID and run the following. Supabase returns the approved ID.
+
+   ```sql
+   INSERT INTO public.platform_administrators (user_id, approved_at)
+   SELECT id, now()
+   FROM auth.users
+   WHERE id = 'YOUR_ADMIN_USER_UID'::uuid
+     AND lower(email) = 'bukkasaivinith2@gmail.com'
+     AND email_confirmed_at IS NOT NULL
+   ON CONFLICT (user_id) DO UPDATE SET approved_at = EXCLUDED.approved_at
+   RETURNING user_id;
+   ```
+
+4. Sign out and sign back in. The approved account opens Administration. The migration allows 60 new attachments per minute per account, shared across Habit Tracker and Athlete Hub.
