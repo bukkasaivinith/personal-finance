@@ -74,7 +74,7 @@ export default function App() {
   const isFinancePage = workspaceNavigation.some((item) => item.id === activeView);
   const isHabitPage = habitNavigation.some((item) => item.id === activeView);
   const needsForms = !isHabitPage && !isAthletePage && activeView !== 'savings' && activeView !== 'ipo-demats' && activeView !== 'main-dashboard';
-  const { data: financeData, loadError, refresh } = useFinanceData(needsForms ? activeOwnerId : null, scope);
+  const { data: financeData, loadError, refresh, invalidate } = useFinanceData(needsForms ? activeOwnerId : null, scope);
   const data = financeData ?? emptyFinance;
   const { accounts, transactions, categories, standardTypes, recurringEntries, investments, investmentTypes } = data;
   const actions = useMemo(() => createFinanceActions(refresh, activeOwnerId ?? ''), [refresh, activeOwnerId]);
@@ -195,8 +195,13 @@ export default function App() {
     }
     if (!activeOwnerId) throw new Error('Sign in again to save this transaction.');
     await insertTransaction(draft, activeOwnerId);
-    // If navigation changes the scope, Transactions will load the saved record on entry.
-    await refresh('transactions');
+    if (activeView === 'transactions') {
+      await refresh();
+    } else {
+      // If navigation changes the scope, Transactions will load the saved record on entry.
+      invalidate();
+      await refresh('transactions');
+    }
     setModal(null);
     showToast('Transaction saved.');
     navigate('transactions');

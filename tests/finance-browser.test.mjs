@@ -84,6 +84,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
   const savingsHistoryPaths = [];
   const policyViolations = [];
   let ledgerError = false;
+  let ledgerResponseLimit = 1000;
   let savingsSummaryMissing = false;
   let rejectSavingsWrite = false;
   const ledger = [...transactions];
@@ -181,8 +182,16 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
         assert.equal(authorization, 'Bearer ' + session.access_token);
         const input = request.postDataJSON();
         assert.equal(input.p_owner_id, session.user.id);
-        return json(input.p_after_id ? [] : ledger.filter((row) => row.user_id === session.user.id
-          && (!input.p_scheduled_only || row.transaction_source === 'scheduled')));
+        const batch = ledger.filter((row) => row.user_id === session.user.id
+          && (!input.p_after_id || row.id > input.p_after_id)
+          && (!input.p_scheduled_only || row.transaction_source === 'scheduled'))
+          .sort((first, second) => first.id < second.id ? -1 : first.id > second.id ? 1 : 0)
+          .slice(0, input.p_limit ?? 1000);
+        const returned = batch.slice(0, ledgerResponseLimit);
+        return json(returned, 200, {
+          'content-range': returned.length ? `0-${returned.length - 1}/${batch.length}` : '*/0',
+          'access-control-expose-headers': 'content-range',
+        });
       }
       if (name === 'get_finance_transaction_usage') return json({ types: { [fixtureId]: 1 }, categories: {} });
       if (name === 'get_finance_savings_summary') {
@@ -260,6 +269,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
     return json([], 200, { 'content-range': '*/0', 'access-control-expose-headers': 'content-range' });
   });
   return { page, rpcCalls, rpcPaths, savingsHistoryPaths, policyViolations, failLedger: () => { ledgerError = true; },
+    limitTransactionResponse: (limit) => { ledgerResponseLimit = limit; },
     setSavingsSummaryMissing: (missing) => { savingsSummaryMissing = missing; },
     setSavingsWriteRejected: (rejected) => { rejectSavingsWrite = rejected; } };
 }
@@ -302,6 +312,55 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await waitForHeading(page, 'Welcome back');
   }
+});
+
+test('finance pages show recent records while waiting for the next authorized read', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page, rpcCalls } = await newPage(browser);
+  const isLedgerUrl = (url) => url.origin === api && url.pathname === '/rest/v1/rpc/get_finance_transaction_page';
+  await page.goto(origin + '/');
+  await signIn(page);
+  await page.getByText('Received across all entries').waitFor();
+  assert.equal(rpcCalls.filter((name) => name === 'get_finance_transaction_page').length, 1);
+
+  const releaseResponse = Promise.withResolvers();
+  const holdResponse = async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    assert.equal(route.request().headers().authorization, 'Bearer ' + model.access_token);
+    await releaseResponse.promise;
+    await route.fulfill({
+      json: [{ ...transaction, name: 'Updated by the server' }],
+      headers: {
+        'access-control-allow-origin': '*',
+        'access-control-expose-headers': 'content-range',
+        'content-range': '0-0/1',
+      },
+    });
+  };
+  await page.route(isLedgerUrl, holdResponse);
+  try {
+    await Promise.all([
+      page.waitForRequest((request) => request.method() === 'POST' && isLedgerUrl(new URL(request.url())), { timeout: 5000 }),
+      openFinancePage(page, 'Transactions'),
+    ]);
+    await page.getByRole('row').filter({ hasText: transaction.name }).waitFor({ timeout: 5000 });
+  } finally {
+    releaseResponse.resolve();
+  }
+  await page.getByRole('row').filter({ hasText: 'Updated by the server' }).waitFor();
+  assert.equal(await page.getByRole('row').filter({ hasText: transaction.name }).count(), 0);
+
+  await page.unroute(isLedgerUrl, holdResponse);
+  await page.route(isLedgerUrl, (route) => route.request().method() !== 'POST' ? route.fallback() : route.fulfill({
+    status: 403, json: { code: '42501', message: 'Fixture rejected access' },
+    headers: { 'access-control-allow-origin': '*' },
+  }));
+  await openFinancePage(page, 'Dashboard');
+  await waitForHeading(page, 'We could not load your records');
+  assert.equal(await page.getByText('Received across all entries').count(), 0);
+  await openFinancePage(page, 'Transactions');
+  await waitForHeading(page, 'We could not load your records');
+  assert.equal(await page.getByRole('row').filter({ hasText: 'Updated by the server' }).count(), 0);
 });
 
 test('sidebar sections open on entry and expand independently from other pages', { timeout: 120000 }, async (t) => {
@@ -723,7 +782,7 @@ test('Analytics charts investments and savings and appends statement rows on scr
   ];
   const savingsId = 'savings-fund';
   const savingsAccount = { id: savingsId, name: 'Emergency fund', amount: 500, saved_on: date(10, 1) };
-  const { page, rpcCalls } = await newPage(browser, ledger, {
+  const { page, rpcCalls, limitTransactionResponse } = await newPage(browser, ledger, {
     openings: [savingsAccount],
     movements: [
       { id: 'deposit', savings_entry_id: savingsId, direction: 'deposit', amount: 240, note: 'Top-up',
@@ -733,6 +792,7 @@ test('Analytics charts investments and savings and appends statement rows on scr
         recorded_at: date(15) + 'T04:00:00Z', savings_entries: { name: savingsAccount.name } },
     ],
   });
+  limitTransactionResponse(20);
   await page.clock.setFixedTime(today);
   await page.goto(origin + '/analytics');
   await signIn(page);

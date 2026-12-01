@@ -135,14 +135,15 @@ async function loadWorkspaceTransactions(workspaceOwnerId: string, signal?: Abor
       p_owner_id: workspaceOwnerId, p_limit: pageSize, p_after_id: cursor ?? null, p_scheduled_only: scheduledOnly,
       p_transaction_id: lookup?.entityTable === 'transactions' ? lookup.entityId : null,
       p_recurring_entry_id: lookup?.entityTable === 'recurring_entries' ? lookup.entityId : null,
-    }).order('id');
+    }, { count: 'exact' }).order('id');
     if (signal) request = request.abortSignal(signal);
-    const { data, error } = await request;
+    const { data, error, count } = await request;
     if (error) failWith(error);
     const batch = (data ?? []) as TransactionRow[];
     if (!batch.length) return rows;
     rows.push(...batch);
-    if (lookup?.entityTable === 'transactions') return rows;
+    // The RPC caps each result at pageSize, and the Data API may cap the response further.
+    if (lookup?.entityTable === 'transactions' || (count === batch.length && batch.length < pageSize)) return rows;
     cursor = batch[batch.length - 1].id;
   }
 }
