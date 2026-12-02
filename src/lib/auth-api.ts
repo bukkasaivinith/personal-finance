@@ -1,6 +1,7 @@
 import { clearFinanceTabSession, supabase } from '@/lib/supabase';
 import { publicApiError } from '@/lib/public-api-error';
-import { activateCurrentSingleDeviceSession, endCurrentSingleDeviceSession } from '@/lib/session-api';
+import { activateCurrentSingleDeviceSession, endCurrentSingleDeviceSession, FinanceDeviceApprovalRequired } from '@/lib/session-api';
+import { isFinancePhoneApp } from '@/lib/phone-runtime';
 import { browserSessionId } from '@/lib/session-identity';
 
 export const PASSWORD_MIN_LENGTH = 12;
@@ -97,15 +98,12 @@ export async function signIn(email: string, password: string): Promise<void> {
   if (!error) {
     try {
       await requireFinanceWorkspaceAccess();
-      await activateCurrentSingleDeviceSession();
-      // Supabase revokes every older refresh token while the database guard
-      // immediately blocks old access tokens from finance data.
-      // If this best-effort Auth request is temporarily unavailable, the RLS
-      // session gate still makes the newly activated session the only one
-      // allowed to access the finance workspace.
-      await supabase.auth.signOut({ scope: 'others' });
-      await recordAuthenticatedActivity('signed_in');
+      if (!isFinancePhoneApp) {
+        await activateCurrentSingleDeviceSession();
+        await recordAuthenticatedActivity('signed_in');
+      }
     } catch (caught) {
+      if (caught instanceof FinanceDeviceApprovalRequired) return;
       await closeFinanceSession();
       throw caught;
     }

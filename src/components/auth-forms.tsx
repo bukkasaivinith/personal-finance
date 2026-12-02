@@ -1,6 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowRight, Eye, EyeOff, IndianRupee, Loader2, ShieldCheck } from 'lucide-react';
+import { isFinancePhoneApp } from '@/lib/phone-runtime';
+import { mobilePath } from '@/lib/navigation';
 import { PASSWORD_MIN_LENGTH, PROFILE_NAME_MAX_LENGTH, createAccount, isValidEmail, isValidProfileName, saveCurrentFinanceProfileName, sendPasswordReset, signIn, updatePassword, type PasswordRecoverySession } from '@/lib/auth-api';
 
 export function AuthShell({ children }: { children: ReactNode }) {
@@ -31,7 +33,7 @@ export function SignInForm({ notice, onForgot, onCreateAccount }: { notice: stri
     setError('');
     try {
       await signIn(value, password);
-      void navigate('/', { replace: true });
+      void navigate(isFinancePhoneApp ? mobilePath : '/', { replace: true });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Sign in failed. Please try again.');
       setPassword('');

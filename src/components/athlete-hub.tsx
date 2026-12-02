@@ -502,11 +502,12 @@ function AthleteTimelinePage({ data, onAdd, onEdit, onDelete, onExport, exportin
 
 export function AthleteHub({ onNotify }: { onNotify: (message: string) => void }) {
   const { data, loading, error, refresh } = useAthleteData(true);
+  const [pageParams, setPageParams] = useSearchParams();
   const [period, setPeriod] = useState<Period>('month');
   const [customStart, setCustomStart] = useState(addDays(localDateKey(), -29));
   const [customEnd, setCustomEnd] = useState(localDateKey());
   const [calendarMonth, setCalendarMonth] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1, 12); });
-  const [activityEditor, setActivityEditor] = useState<ActivityEditor | null>(null);
+  const [activityEditor, setActivityEditor] = useState<ActivityEditor | null>(() => pageParams.get('entry') === 'new' ? {} : null);
   const [showPlan, setShowPlan] = useState(false);
   const [planDraft, setPlanDraft] = useState<Partial<PlannedWorkoutDraft> | null>(null);
   const [showScore, setShowScore] = useState(false);
@@ -518,7 +519,6 @@ export function AthleteHub({ onNotify }: { onNotify: (message: string) => void }
   const [showGoal, setShowGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState<Partial<AthleteGoalDraft> | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [pageParams, setPageParams] = useSearchParams();
   const athletePage = readAthleteTab(pageParams.get('tab'));
   const setAthletePage = (tab: AthleteTab) => setPageParams(tab === 'dashboard' ? {} : { tab }, { replace: true });
   const [calendarDate, setCalendarDate] = useState('');

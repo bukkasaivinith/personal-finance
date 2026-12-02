@@ -38,7 +38,8 @@ test('IPO accounting on the complete application migration history', async (t) =
  const adminActivityMigration = '20261129160000_platform_user_login_activity.sql';
  const habitMigration = '20261129180000_private_habit_tracker.sql';
  // Security hardening and finance reports are tested together after the complete history is applied.
- const separateTests = ['20261201110000_pin_admin_and_limit_uploads.sql', '20261201130000_scale_finance_reads.sql'];
+ const separateTests = ['20261201110000_pin_admin_and_limit_uploads.sql', '20261201130000_scale_finance_reads.sql',
+  '20261202110000_finance_companion_sessions.sql'];
  for (const name of (await readdir(directory)).filter(n => n.endsWith('.sql') && !separateTests.includes(n)).sort()) {
   if ([ownerMigration, disableIpoMigration, portfolioMigration, dematLotsMigration, editDematMigration, manageApplicationsMigration,
    allotmentDateMigration, savingsMigration, ipoResultsMigration, savingsHistoryMigration, ipoPresentValueMigration, ipoNotAllottedMigration,

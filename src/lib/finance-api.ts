@@ -560,8 +560,9 @@ export async function insertAccount(input: {
   return (data as { id: string }).id;
 }
 
-export async function insertTransaction(draft: TransactionDraft, workspaceOwnerId: string): Promise<void> {
+export async function insertTransaction(draft: TransactionDraft, workspaceOwnerId: string, requestId?: string): Promise<void> {
   const { error } = await supabase.from('transactions').insert({
+    ...(requestId ? { id: requestId } : {}),
     name: draft.name,
     transaction_type_id: draft.typeId,
     category_id: draft.categoryId,
@@ -572,6 +573,11 @@ export async function insertTransaction(draft: TransactionDraft, workspaceOwnerI
     to_account_id: draft.toAccountId,
     user_id: workspaceOwnerId,
   });
+  if (error?.code === '23505' && requestId) {
+    // A retry may follow a successful save whose response never reached the phone.
+    const existing = await supabase.from('transactions').select('id').eq('id', requestId).eq('user_id', workspaceOwnerId).maybeSingle();
+    if (!existing.error && existing.data) return;
+  }
   if (error) failWith(error);
 }
 

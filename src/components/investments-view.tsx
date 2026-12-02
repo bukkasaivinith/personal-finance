@@ -1,5 +1,6 @@
 import { Select } from '@/components/select';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
 import { BriefcaseBusiness, CalendarClock, ChartNoAxesCombined, CircleDollarSign, HandCoins, Pencil, Plus, Tag, Target, Trash2, TrendingUp, WalletCards } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
 import { RupeeInput } from '@/components/rupee-input';
@@ -201,7 +202,8 @@ export function InvestmentsView({ investments, investmentTypes, accounts, action
   onNotify: (message: string) => void;
   navigation: ReactNode;
 }) {
-  const [adding, setAdding] = useState(false);
+  const [pageParams] = useSearchParams();
+  const [adding, setAdding] = useState(() => pageParams.get('entry') === 'new');
   const [editing, setEditing] = useState<Investment | null>(null);
   const [settling, setSettling] = useState<Investment | null>(null);
   const [tracking, setTracking] = useState<Investment | null>(null);

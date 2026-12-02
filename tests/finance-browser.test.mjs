@@ -364,6 +364,142 @@ test('finance pages show recent records while waiting for the next authorized re
   assert.equal(await page.getByRole('row').filter({ hasText: 'Updated by the server' }).count(), 0);
 });
 
+test('the installed phone app opens entry first, saves a transaction, and restores balance preferences', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const bank = 'ad0ca3d3-3319-418a-b769-293c9ea746bc';
+  const cash = 'a0ec5199-b248-4149-a126-94f4e221f0ca';
+  const finance = {
+    types: ['expense', 'income', 'transfer'].map((kind) => ({ id: kind, kind, is_standard: true })),
+    accounts: [[bank, 'Bank'], [cash, 'Cash']].map(([id, name]) => ({
+      id, name, is_liability: false, opening_balance: 0, opening_balance_date: '2026-01-01', is_active: true, deleted_at: null,
+    })),
+    categories: [{ id: 'food', name: 'Groceries', is_active: true, deleted_at: null }],
+    links: [{ category_id: 'food', transaction_type_id: 'expense' }],
+  };
+  const { page, rpcPaths } = await newPage(browser, [], undefined, undefined, finance);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'standalone', { value: true }); });
+  let paired = false;
+  let posted;
+  let updated = 0;
+  let balanceReads = 0;
+  const insertIds = [];
+  let preferences = { layout: 'list', accounts: null };
+  await page.route((url) => url.origin === api && (
+    /\/rpc\/(activate_finance_phone|pair_finance_phone|get_finance_scope|get_finance_rows|finance_phone_balance_preferences)$/.test(url.pathname)
+    || url.pathname === '/rest/v1/transactions'
+  ), (route) => {
+    const request = route.request();
+    const method = request.method();
+    const url = new URL(request.url());
+    const json = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
+    if (method === 'GET' && url.pathname === '/rest/v1/transactions' && url.searchParams.get('id') === 'eq.' + posted?.id) {
+      return json([{ id: posted.id }]);
+    }
+    if (method !== 'POST' && method !== 'PATCH') return route.fallback();
+    const input = request.postDataJSON();
+    const name = url.pathname.split('/').at(-1);
+    if (name === 'activate_finance_phone') {
+      assert.match(input.p_device_key, /^[a-f0-9]{64}$/);
+      return json(paired);
+    }
+    if (name === 'pair_finance_phone') {
+      assert.equal(input.p_code, '123456789ABC');
+      paired = true;
+      return json('AA'.repeat(16));
+    }
+    if (name === 'get_finance_scope') {
+      assert.equal(input.p_scope, 'ledger');
+      balanceReads += 1;
+      return json({ version: 1, accounts: { [bank]: { balance: 1200, usage: 0 }, [cash]: { balance: 70, usage: 1 } } });
+    }
+    if (name === 'finance_phone_balance_preferences') {
+      if (input.p_layout) preferences = { layout: input.p_layout, accounts: input.p_accounts };
+      return json(preferences);
+    }
+    if (name === 'get_finance_rows') {
+      assert.equal(input.p_limit, 20);
+      assert.equal(input.p_totals, false);
+      return json({ rows: posted ? [posted] : [] });
+    }
+    if (method === 'POST') {
+      insertIds.push(input.id);
+      if (insertIds.length === 1) return json({ code: '42501', message: 'Fixture denied write' }, 403);
+      if (posted) return json({ code: '23505', message: 'Fixture duplicate ID' }, 409);
+    }
+    posted = { id: input.id ?? posted?.id, name: input.name, kind: 'expense', source: 'manual', category_id: 'food',
+      category_name: 'Groceries', account_id: input.account_id, account_name: 'Cash', amount: input.amount,
+      date: input.transaction_date, time: input.transaction_time, to_account_id: null, to_account_name: null };
+    if (method === 'PATCH') updated += 1;
+    return method === 'PATCH' ? json({ id: posted.id }) : json({ code: '08006', message: 'Fixture lost the response' }, 500);
+  });
+
+  const enterPassword = async () => {
+    await page.getByLabel('Email address', { exact: true }).fill(user.email);
+    await page.getByLabel('Password', { exact: true }).fill('fixture-password-do-not-use');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  };
+  await page.goto(origin + '/mobile');
+  await enterPassword();
+  await waitForHeading(page, 'Pair this phone');
+  await page.getByLabel('Access code').fill('123456789ABC');
+  await page.getByRole('button', { name: 'Confirm code' }).click();
+  await page.getByRole('button', { name: 'Continue to Personal Finance' }).click();
+  await waitForHeading(page, 'New Transaction');
+  assert.equal(balanceReads, 0);
+  assert.deepEqual(await page.getByRole('navigation', { name: 'Phone app' }).getByRole('button').allTextContents(),
+    ['Personal Finance', 'Investments', 'Habits', 'Athlete Hub']);
+  assert.equal(await page.getByRole('button', { name: 'Expense', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: 'View balances' }).click();
+  await page.getByText('₹1,270', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Cards', exact: true }).click();
+  await page.locator('.phone-balance-items.cards').waitFor();
+  await page.getByRole('button', { name: 'Selected', exact: true }).click();
+  await page.getByText('Choose accounts', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Bank', exact: true }).uncheck();
+  await page.waitForFunction(() => !document.querySelector('.phone-balance-controls')?.disabled);
+  assert.deepEqual(preferences, { layout: 'cards', accounts: [cash] });
+  await page.getByRole('button', { name: 'Hide balances' }).click();
+  assert.equal(await page.getByText('₹70', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: /Cash Account/ }).click();
+  const account = page.getByRole('combobox', { name: 'Account', exact: true });
+  await account.waitFor();
+  assert.equal(await account.textContent(), 'Cash');
+  await page.getByRole('combobox', { name: 'Category', exact: true }).click();
+  await page.getByRole('option', { name: 'Groceries', exact: true }).click();
+  await page.getByLabel('Description', { exact: true }).fill('Lunch');
+  await page.getByLabel('Amount (₹)', { exact: true }).fill('30');
+  await page.getByRole('button', { name: 'Save Transaction' }).click();
+  await page.getByRole('alert').waitFor();
+  assert.equal(posted, undefined);
+  await page.getByRole('button', { name: 'Save Transaction' }).click();
+  await page.getByRole('alert').waitFor();
+  assert.equal(posted.amount, 30);
+  await page.getByRole('button', { name: 'Save Transaction' }).click();
+  await page.getByText('Transaction saved', { exact: true }).waitFor();
+  assert.match(insertIds[0], /^[a-f0-9-]{36}$/);
+  assert.deepEqual(insertIds, Array(3).fill(insertIds[0]));
+  assert.equal(posted.account_id, cash);
+  assert.equal(posted.amount, 30);
+  await page.getByRole('button', { name: 'Recent entries' }).click();
+  await page.getByRole('button', { name: /Lunch Cash/ }).click();
+  await waitForHeading(page, 'Edit transaction');
+  await page.getByLabel('Description', { exact: true }).fill('Lunch and tea');
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await page.getByText('Transaction saved', { exact: true }).waitFor();
+  assert.equal(updated, 1);
+  assert.equal(posted.name, 'Lunch and tea');
+  await page.goto(origin + '/mobile');
+  await waitForHeading(page, 'New Transaction');
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await enterPassword();
+  await waitForHeading(page, 'New Transaction');
+  await page.getByRole('button', { name: 'View balances' }).click();
+  await page.locator('.phone-balance-items.cards').waitFor();
+  assert.equal(await page.locator('.phone-balance-items button').count(), 1);
+  assert.ok(!rpcPaths.some(([name]) => name === 'get_finance_transaction_page'));
+});
+
 test('large ledgers load summaries and one page of rows through the browser', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const { page, rpcCalls } = await newPage(browser);
@@ -615,7 +751,7 @@ test('production build opens protected routes, preserves history, clears sign-ou
   await waitForHeading(page, 'New Transaction');
   assert.ok(!rpcPaths.some(([name, path]) => name === 'get_finance_transaction_page' && path === '/mobile'));
   setSavingsSummaryMissing(false);
-  await page.getByRole('button', { name: 'Open dashboard' }).click();
+  await page.getByRole('link', { name: 'Open dashboard' }).click();
   await waitForHeading(page, 'Dashboard');
 
   await page.goto(origin + '/athlete-hub');
@@ -763,8 +899,10 @@ test('finance entry screens use three fixed types and preserve legacy records', 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(origin + '/mobile');
   await waitForHeading(page, 'New Transaction');
-  assert.deepEqual(await page.getByRole('tab').allTextContents(), ['Income', 'Expense', 'Transfer between accounts']);
-  assert.ok(await page.getByRole('tablist', { name: 'Transaction kind' }).evaluate((tabs) => tabs.scrollWidth <= tabs.clientWidth));
+  const kinds = page.getByRole('group', { name: 'Transaction type' });
+  await kinds.waitFor();
+  assert.deepEqual(await kinds.getByRole('button').allTextContents(), ['Expense', 'Income', 'Transfer']);
+  assert.ok(await kinds.evaluate((tabs) => tabs.scrollWidth <= tabs.clientWidth));
   assert.equal(await page.getByRole('combobox', { name: 'Transaction type' }).count(), 0);
 });
 

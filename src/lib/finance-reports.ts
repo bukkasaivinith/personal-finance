@@ -166,18 +166,18 @@ export async function loadFinanceAnalysis(
   };
 }
 
-export function useFinanceReport<T>(request: ((signal: AbortSignal) => Promise<T>) | null) {
-  const [result, setResult] = useState<{ request: typeof request; data?: T; error?: string }>();
+export function useFinanceReport<T>(request: ((signal: AbortSignal) => Promise<T>) | null, revision = 0) {
+  const [result, setResult] = useState<{ request: typeof request; revision: number; data?: T; error?: string }>();
   useEffect(() => {
     if (!request) return;
     const controller = new AbortController();
     void request(controller.signal).then((data) => {
-      if (!controller.signal.aborted) setResult({ request, data });
+      if (!controller.signal.aborted) setResult({ request, revision, data });
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setResult({ request, error: error instanceof Error ? error.message : 'Could not load your records.' });
+      if (!controller.signal.aborted) setResult({ request, revision, error: error instanceof Error ? error.message : 'Could not load your records.' });
     });
     return () => controller.abort();
-  }, [request]);
-  const current = request && result?.request === request ? result : undefined;
+  }, [request, revision]);
+  const current = request && result?.request === request && result.revision === revision ? result : undefined;
   return { data: current?.data, error: current?.error, loading: Boolean(request && !current) };
 }
