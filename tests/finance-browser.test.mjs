@@ -1597,6 +1597,63 @@ test('a password recovery link only resets its account with another signed-in ta
   assert.equal(await page.getByRole('heading', { name: 'Choose a new password' }).count(), 0);
 });
 
+test('IPO details lets you add another application to the same listing before allotment', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const finance = {
+    accounts: [{ id: 'bank', name: 'Bank', opening_balance: 1000, opening_balance_date: '2026-01-01', is_liability: false,
+      is_active: true, deleted_at: null }],
+    types: [], categories: [], links: [], recurring: [],
+  };
+  const { page } = await newPage(browser, [], undefined, undefined, finance);
+  const indiaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
+  const today = indiaDate.format(new Date());
+  const tomorrow = indiaDate.format(new Date(Date.now() + 86400000));
+  const yesterday = indiaDate.format(new Date(Date.now() - 86400000));
+  const open = { id: 'first', company_id: 'same-listing', company: 'Open IPO', classification: 'Mainboard', allotment_date: tomorrow,
+    application_date: yesterday, listing_date: null, holder: 'First holder', demat: 'Demat', funding_account_id: 'bank',
+    issue_price: 100, lot_size: 2, company_issue_price: 100, company_lot_size: 3, amount: 200, lots: 1 };
+  const applications = [open, { ...open, id: 'closed', company_id: 'closed-listing', company: 'Closed IPO', allotment_date: today }];
+  const demats = [{ id: 'new-holder', holder: 'Second holder', demat: 'Demat', designation: 'self' }];
+  const requests = [];
+  await page.route((url) => url.origin === api && /\/rpc\/(get_ipo_portfolio|save_ipo_portfolio_applications)$/.test(url.pathname),
+    (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const json = (value) => route.fulfill({ json: value, headers: { 'access-control-allow-origin': '*' } });
+      if (route.request().url().endsWith('/get_ipo_portfolio')) {
+        return json({ applications, demat_accounts: demats, allotment_date_supported: true, add_application_supported: true });
+      }
+      const input = route.request().postDataJSON();
+      requests.push(input);
+      applications.push({ ...open, id: 'second', holder: 'Second holder', application_date: today, amount: 300, lot_size: 3 });
+      return json(['second']);
+    });
+  await page.goto(origin + '/investments/ipo');
+  await signIn(page);
+  const closed = page.getByRole('button', { name: 'Closed IPO', exact: true });
+  await closed.click();
+  await page.getByText('Applications closed on the allotment date.').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Add another application' }).isDisabled(), true);
+  await page.getByRole('button', { name: 'Back to list' }).click();
+  const openCompany = page.getByRole('button', { name: 'Open IPO', exact: true });
+  await openCompany.click();
+  await page.getByRole('button', { name: 'Add another application' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add another application' });
+  assert.equal(await dialog.getByLabel('Company name').inputValue(), 'Open IPO');
+  assert.equal(await dialog.getByLabel('Shares per lot').inputValue(), '3');
+  const allotmentPicker = dialog.locator('.date-picker').filter({ hasText: 'Allotment date' }).getByRole('button');
+  assert.equal(await allotmentPicker.isDisabled(), true);
+  await dialog.getByRole('button', { name: 'Choose demat accounts' }).click();
+  await dialog.getByRole('button', { name: 'Save application' }).click();
+  await page.getByRole('cell', { name: 'Second holder', exact: true }).waitFor();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].p_draft.company_id, 'same-listing');
+  assert.equal(requests[0].p_draft.allotment_date, tomorrow);
+  assert.deepEqual(requests[0].p_allocations, [{ demat_id: 'new-holder', lots: 1 }]);
+  await page.reload();
+  await openCompany.click();
+  await page.getByRole('cell', { name: 'Second holder', exact: true }).waitFor();
+});
+
 test('Accounts shows available funds after deducting the IPO commitment from its funding account', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const accounts = [{ id: 'bank', name: 'Bank', opening_balance: 1000 }, { id: 'wallet', name: 'Wallet', opening_balance: 100 }]

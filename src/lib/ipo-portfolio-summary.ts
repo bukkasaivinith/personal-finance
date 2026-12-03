@@ -4,6 +4,11 @@ import { transactionAnalysisRange } from '@/lib/transaction-analysis';
 
 export type IpoPortfolioPeriod = 'all' | 'week' | 'month' | 'year' | 'custom';
 type DateRange = { from: string; to: string };
+const indiaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
+
+export function ipoTodayKey() {
+  return indiaDate.format(new Date());
+}
 
 export function defaultIpoCustomRange(now = new Date()): DateRange {
   const year = now.getFullYear();

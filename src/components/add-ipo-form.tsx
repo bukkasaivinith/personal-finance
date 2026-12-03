@@ -4,9 +4,11 @@ import { DatePicker } from '@/components/date-picker';
 import { RupeeInput } from '@/components/rupee-input';
 import { Select } from '@/components/select';
 import { ModalShell } from '@/components/ui';
-import { formatMoney, todayKey, type Account } from '@/lib/finance';
+import { formatMoney, type Account } from '@/lib/finance';
 import { groupIpoLots, ipoLotPricePaise } from '@/lib/ipo-lot-allocations';
 import { formatDematAccount, saveIpoApplications, updateIpoApplication, type IpoApplication, type IpoApplicationDraft, type IpoDematAccount } from '@/lib/ipo-portfolio-api';
+import { ipoTodayKey } from '@/lib/ipo-portfolio-summary';
+import { addDays } from '@/lib/recurring-analytics';
 
 const maxShares = 2_147_483_647;
 const maxAmountPaise = 99_999_999_999_999;
@@ -18,25 +20,30 @@ function wholeNumber(value: string) {
   return number <= maxShares ? number : 0;
 }
 
-export function AddIpoForm({ accounts, demats, application, allotmentDateSupported, onManageDemats, onClose, onSave }: {
+export function AddIpoForm({ accounts, demats, application, listing, allotmentDateSupported, onManageDemats, onClose, onSave }: {
   accounts: Account[];
   demats: IpoDematAccount[];
   application?: IpoApplication;
+  listing?: IpoApplication;
   allotmentDateSupported: boolean;
   onManageDemats: () => void;
   onClose: () => void;
-  onSave: (applicationCount: number) => void;
+  onSave: (applicationCount: number, date: string) => void;
 }) {
-  const today = todayKey();
+  const today = ipoTodayKey();
+  const terms = application ?? listing;
   const [draft, setDraft] = useState<IpoApplicationDraft>(() => ({
-    company_name: application?.company ?? '',
-    classification: application?.classification ?? 'Mainboard',
+    ...(listing ? { company_id: listing.company_id } : {}),
+    company_name: terms?.company ?? '',
+    classification: terms?.classification ?? 'Mainboard',
     application_date: application?.application_date ?? today,
-    allotment_date: application?.allotment_date ?? '',
-    listing_date: application?.listing_date ?? '',
-    issue_price: application ? String(application.issue_price) : '',
-    lot_size: application ? String(application.lot_size) : '',
-    account_id: application?.funding_account_id ?? (accounts.length === 1 ? accounts[0].id : ''),
+    allotment_date: terms?.allotment_date ?? '',
+    listing_date: terms?.listing_date ?? '',
+    issue_price: terms ? String(listing?.company_issue_price ?? terms.issue_price) : '',
+    lot_size: terms ? String(listing?.company_lot_size ?? terms.lot_size) : '',
+    account_id: application?.funding_account_id
+      ?? accounts.find((account) => account.id === listing?.funding_account_id)?.id
+      ?? (accounts.length === 1 ? accounts[0].id : ''),
   }));
   const [totalLots, setTotalLots] = useState(String(application?.lots ?? 1));
   const [defaultDemat, setDefaultDemat] = useState(application?.demat_account_id ?? (demats.length === 1 ? demats[0].id : ''));
@@ -100,9 +107,14 @@ export function AddIpoForm({ accounts, demats, application, allotmentDateSupport
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current) return;
+    const currentDay = ipoTodayKey();
+    if (!application) {
+      if (!draft.allotment_date) return setError('Choose an allotment date.');
+      if (draft.allotment_date <= currentDay) return setError('This IPO is closed. Applications can only be added before the allotment date.');
+    }
     if (step === 'details') {
       if (!draft.company_name.trim()) return setError('Enter the company name.');
-      if (!draft.application_date || draft.application_date > today) return setError('Choose an application date on or before today.');
+      if (!draft.application_date || draft.application_date > currentDay) return setError('Choose an application date on or before today.');
       if (draft.listing_date && draft.listing_date < draft.application_date) return setError('The listing date must be on or after the application date.');
       if (draft.allotment_date) {
         if (!allotmentDateSupported) return setError('Apply the latest IPO Portfolio SQL update in Supabase to save an allotment date.');
@@ -129,7 +141,7 @@ export function AddIpoForm({ accounts, demats, application, allotmentDateSupport
       const details = { ...draft, company_name: draft.company_name.trim(), issue_price: draft.issue_price.replace(/\.$/, '') };
       if (application) await updateIpoApplication(application.id, details, allocations[0], requestId.current);
       else await saveIpoApplications(details, allocations, lots, requestId.current);
-      onSave(allocations.length);
+      onSave(allocations.length, draft.application_date);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save these IPO applications.');
     } finally {
@@ -139,15 +151,15 @@ export function AddIpoForm({ accounts, demats, application, allotmentDateSupport
   }
 
   return (
-    <ModalShell eyebrow={step === 'details' ? 'Application details · 1 of 2' : 'Demat accounts · 2 of 2'} title={application ? 'Edit IPO application' : 'Add IPO'} labelId="add-ipo-title" onClose={close} className="ipo-application-modal">
+    <ModalShell eyebrow={step === 'details' ? 'Application details · 1 of 2' : 'Demat accounts · 2 of 2'} title={application ? 'Edit IPO application' : listing ? 'Add another application' : 'Add IPO'} labelId="add-ipo-title" onClose={close} className="ipo-application-modal">
       <form className="modal-form ipo-application-form" onSubmit={submit} noValidate>
         {step === 'details' ? (
           <div className="form-grid ipo-details-grid">
             <label className="ipo-company-field">Company name
-              <input autoFocus maxLength={120} value={draft.company_name} onChange={(event) => updateField('company_name', event.target.value)} />
+              <input autoFocus={!listing} readOnly={Boolean(listing)} maxLength={120} value={draft.company_name} onChange={(event) => updateField('company_name', event.target.value)} />
             </label>
             <label>Classification
-              <Select aria-label="Classification" value={draft.classification} onChange={(event) => updateField('classification', event.target.value as IpoApplicationDraft['classification'])}>
+              <Select aria-label="Classification" disabled={Boolean(listing)} value={draft.classification} onChange={(event) => updateField('classification', event.target.value as IpoApplicationDraft['classification'])}>
                 <option value="Mainboard">Mainboard</option>
                 <option value="SME">SME</option>
               </Select>
@@ -160,14 +172,17 @@ export function AddIpoForm({ accounts, demats, application, allotmentDateSupport
                 {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
               </Select>
             </label>
-            <DatePicker label="Application date" value={draft.application_date} max={today} onChange={(value) => updateField('application_date', value)} />
-            <DatePicker label="Allotment date (optional)" value={draft.allotment_date} min={draft.application_date || undefined} max={draft.listing_date || undefined} onChange={(value) => updateField('allotment_date', value)} clearable />
-            <DatePicker label="Listing date (optional)" value={draft.listing_date} min={draft.allotment_date || draft.application_date || undefined} onChange={(value) => updateField('listing_date', value)} clearable />
+            <DatePicker label="Application date" value={draft.application_date} todayDate={today} max={today} onChange={(value) => updateField('application_date', value)} />
+            <DatePicker label={application ? 'Allotment date (optional)' : 'Allotment date'} value={draft.allotment_date} todayDate={today}
+              disabled={Boolean(listing)} min={application ? draft.application_date || undefined : addDays(today, 1)} max={draft.listing_date || undefined}
+              onChange={(value) => updateField('allotment_date', value)} clearable={Boolean(application)} />
+            <DatePicker label="Listing date (optional)" value={draft.listing_date} todayDate={today}
+              disabled={Boolean(listing)} min={draft.allotment_date || draft.application_date || undefined} onChange={(value) => updateField('listing_date', value)} clearable />
             <label>Issue price per share (₹)
-              <RupeeInput value={draft.issue_price} onValueChange={(value) => updateField('issue_price', value)} />
+              <RupeeInput readOnly={Boolean(listing)} value={draft.issue_price} onValueChange={(value) => updateField('issue_price', value)} />
             </label>
             <label>Shares per lot
-              <input type="number" min="1" max={maxShares} step="1" inputMode="numeric" value={draft.lot_size} onChange={(event) => updateField('lot_size', event.target.value)} />
+              <input type="number" min="1" max={maxShares} step="1" inputMode="numeric" readOnly={Boolean(listing)} value={draft.lot_size} onChange={(event) => updateField('lot_size', event.target.value)} />
             </label>
             <label>Total lots
               <input type="number" min="1" max={maxShares} step="1" inputMode="numeric" value={totalLots} onChange={(event) => updateTotalLots(event.target.value)} />
@@ -215,7 +230,7 @@ export function AddIpoForm({ accounts, demats, application, allotmentDateSupport
             ? <button className="secondary-button" type="button" onClick={close}>Cancel</button>
             : <button className="secondary-button" type="button" onClick={() => { setStep('details'); setError(''); }} disabled={saving}>Back</button>}
           <button className="primary-button" type="submit" disabled={saving || !hasFunding || !hasDemats}>
-            {step === 'details' ? 'Choose demat accounts' : saving ? 'Saving…' : application ? 'Save changes' : 'Save IPO'}
+            {step === 'details' ? 'Choose demat accounts' : saving ? 'Saving…' : application ? 'Save changes' : listing ? 'Save application' : 'Save IPO'}
           </button>
         </div>
       </form>

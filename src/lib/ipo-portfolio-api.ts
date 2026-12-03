@@ -30,6 +30,8 @@ export type IpoApplication = Partial<IpoApplicationResult> & {
   funding_account_id?: string;
   funding_account_name?: string;
   classification?: 'Mainboard' | 'SME';
+  company_issue_price?: number;
+  company_lot_size?: number;
   adjustment?: number;
   can_change?: boolean;
   issue_price: number;
@@ -42,9 +44,11 @@ export type IpoPortfolioData = {
   applications: IpoApplication[];
   demat_accounts: IpoDematAccount[];
   allotment_date_supported?: boolean;
+  add_application_supported?: boolean;
 };
 
 export type IpoApplicationDraft = {
+  company_id?: string;
   company_name: string;
   classification: 'Mainboard' | 'SME';
   application_date: string;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Building2, ChevronRight, FileText, Pencil, Search, Trash2, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
+import { ArrowLeft, Building2, ChevronRight, FileText, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
 import { AddIpoForm } from '@/components/add-ipo-form';
 import { DatePicker } from '@/components/date-picker';
 import { IpoDematAccounts } from '@/components/ipo-demat-accounts';
@@ -9,7 +9,7 @@ import { EmptyPanel, Metric } from '@/components/ui';
 import { formatDate, formatMoney, todayKey, type Account } from '@/lib/finance';
 import { ipoLotPricePaise } from '@/lib/ipo-lot-allocations';
 import { formatDematAccount, loadIpoPortfolio, removeIpoApplication, type IpoApplication, type IpoPortfolioData } from '@/lib/ipo-portfolio-api';
-import { defaultIpoCustomRange, ipoPortfolioRange, summarizeIpoPortfolio, type IpoPortfolioPeriod } from '@/lib/ipo-portfolio-summary';
+import { defaultIpoCustomRange, ipoPortfolioRange, ipoTodayKey, summarizeIpoPortfolio, type IpoPortfolioPeriod } from '@/lib/ipo-portfolio-summary';
 import './ipo-portfolio.css';
 
 function ProfitLoss({ value }: { value: number }) {
@@ -18,20 +18,40 @@ function ProfitLoss({ value }: { value: number }) {
   return <span className={`ipo-profit-loss ${tone}`}>{label} {formatMoney(value)}</span>;
 }
 
-function IpoApplicationDetails({ title, applications, deleting, onBack, onEdit, onDelete, onRecordResult }: {
+function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, onBack, onEdit, onDelete, onRecordResult }: {
   title: string;
   applications: IpoApplication[];
   deleting: string;
+  canAdd: boolean;
+  onAdd: (application: IpoApplication) => void;
   onBack: () => void;
   onEdit: (application: IpoApplication) => void;
   onDelete: (application: IpoApplication) => void;
   onRecordResult: (application: IpoApplication) => void;
 }) {
+  const listings = new Map(applications.map((application) => [application.company_id, application]));
+  const today = ipoTodayKey();
   return (
     <section className="surface-card" aria-labelledby="ipo-details-title">
       <button type="button" className="text-button ipo-details-back" onClick={onBack}><ArrowLeft size={15} /> Back to list</button>
       <div className="card-title-row">
         <h3 id="ipo-details-title">{title}</h3>
+        <div className="heading-actions">
+          {Array.from(listings.values(), (listing) => {
+            const status = !canAdd ? 'Apply the latest IPO Portfolio database update.'
+              : !listing.allotment_date ? 'Set an allotment date to add another application.'
+                : listing.allotment_date <= today ? 'Applications closed on the allotment date.' : '';
+            return (
+              <div key={listing.company_id}>
+                <button type="button" className="secondary-button" disabled={Boolean(status || deleting)} onClick={() => onAdd(listing)}>
+                  <Plus size={15} aria-hidden="true" /> Add another application
+                  {listings.size > 1 ? ` (${listing.listing_date ? formatDate(listing.listing_date) : 'No listing date'})` : ''}
+                </button>
+                {status ? <p>{status}</p> : null}
+              </div>
+            );
+          })}
+        </div>
       </div>
       {applications.length ? <div className="table-scroll">
         <table>
@@ -96,6 +116,7 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [editing, setEditing] = useState<IpoApplication>();
+  const [addingTo, setAddingTo] = useState<IpoApplication>();
   const [recordingResult, setRecordingResult] = useState<IpoApplication>();
   const [deleting, setDeleting] = useState('');
   const deletionPending = useRef(false);
@@ -115,16 +136,20 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
 
   function closeForm() {
     if (editing) setEditing(undefined);
+    else if (addingTo) setAddingTo(undefined);
     else onClose();
   }
 
-  const saved = (applicationCount: number) => {
+  const saved = (applicationCount: number, date: string) => {
     onBalanceChanged();
     closeForm();
     if (editing) {
       setDetails(undefined);
       onNotify('IPO application updated.');
-    } else onNotify(applicationCount === 1 ? 'IPO application saved.' : `${applicationCount} IPO applications saved.`);
+    } else {
+      if (addingTo && ((range.from && date < range.from) || (range.to && date > range.to))) setPeriod('all');
+      onNotify(applicationCount === 1 ? 'IPO application saved.' : `${applicationCount} IPO applications saved.`);
+    }
     void refresh();
   };
 
@@ -200,6 +225,7 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
         <IpoDematAccounts demats={data.demat_accounts} ownerName={ownerName} adding={adding} onClose={onClose} onChanged={refresh} onNotify={onNotify} />
       ) : activeDetails ? (
         <IpoApplicationDetails title={activeDetails.label} applications={selectedApplications} deleting={deleting}
+          canAdd={data.add_application_supported === true} onAdd={(application) => { setActionError(''); setAddingTo(application); }}
           onBack={clearDetails} onEdit={(application) => { setActionError(''); setEditing(application); }} onDelete={(application) => void remove(application)}
           onRecordResult={setRecordingResult} />
       ) : (
@@ -237,8 +263,9 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
           </section>
         </>
       )}
-      {(adding || editing) && data && section !== 'demats' ? (
-        <AddIpoForm key={editing?.id ?? 'new'} application={editing} accounts={accounts.filter((account) => !account.isLiability)}
+      {(adding || editing || addingTo) && data && section !== 'demats' ? (
+        <AddIpoForm key={editing?.id ?? addingTo?.company_id ?? 'new'} application={editing} listing={addingTo}
+          accounts={accounts.filter((account) => !account.isLiability)}
           allotmentDateSupported={data.allotment_date_supported === true}
           demats={data.demat_accounts} onManageDemats={() => { closeForm(); onManageDemats(); }} onClose={closeForm} onSave={saved} />
       ) : null}

@@ -198,8 +198,9 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.deepEqual((await accounts())[bank], { balance: 1400, usage: 3 });
 
     const demat = await scalar("SELECT public.save_ipo_demat_account('Investor', 'Personal', 'self', 'Broker')");
+    const allotment = await scalar('SELECT ($1::date + 1)::text', [day]);
     const draft = { company_name: 'Sample IPO', classification: 'Mainboard', application_date: day,
-      issue_price: '100', lot_size: '2', account_id: bank };
+      allotment_date: allotment, issue_price: '100', lot_size: '2', account_id: bank };
     const request = randomUUID();
     const save = (details = draft, key = request) => scalar('SELECT public.save_ipo_portfolio_applications($1, $2, $3, 1)',
       [key, details, JSON.stringify([{ demat_id: demat, lots: 1 }])]);
@@ -234,6 +235,56 @@ test('administrator approval and attachment rate limits are enforced by the data
       [randomUUID(), { application_id: booked, date: day, shares: 1, purchase_charges: 0, result: 'partial' }]);
     await signIn(investor);
     assert.deepEqual((await accounts())[bank], { balance: 1300, usage: 4 });
+  });
+
+  await t.test('another application joins the selected IPO only before its allotment date', async () => {
+    await db.exec('RESET ROLE');
+    const investor = await addUser('ipo-deadline@example.test');
+    const outsider = await addUser('ipo-deadline-outsider@example.test');
+    const setUp = async (user) => {
+      await signIn(user);
+      await db.exec('SELECT public.open_finance_workspace()');
+      return {
+        bank: await scalar(`INSERT INTO public.accounts (user_id, name, opening_balance, opening_balance_date)
+          VALUES (auth.uid(), 'Bank', 1000, $1::date - 1) RETURNING id`, [day]),
+        demat: await scalar("SELECT public.save_ipo_demat_account('Investor', 'Personal', 'self', 'Broker')"),
+      };
+    };
+    const { bank, demat } = await setUp(investor);
+    const yesterday = await scalar('SELECT ($1::date - 1)::text', [day]);
+    const tomorrow = await scalar('SELECT ($1::date + 1)::text', [day]);
+    const draft = { company_name: 'Deadline IPO', classification: 'Mainboard', application_date: yesterday,
+      allotment_date: tomorrow, issue_price: '100', lot_size: '2', account_id: bank };
+    const save = (details, key = randomUUID(), holder = demat) => scalar('SELECT public.save_ipo_portfolio_applications($1, $2, $3, 1)',
+      [key, details, JSON.stringify([{ demat_id: holder, lots: 1 }])]);
+    const read = () => scalar('SELECT public.get_ipo_portfolio()');
+    await assert.rejects(save({ ...draft, allotment_date: '' }), /Choose an allotment date/);
+    await assert.rejects(save({ ...draft, allotment_date: yesterday }), /IPO is closed/);
+    const [first] = await save(draft);
+    const { company_id: company, company_issue_price: issuePrice, company_lot_size: lotSize } = (await read()).applications[0];
+    assert.deepEqual([issuePrice, lotSize], [100, 2]);
+    assert.equal((await read()).add_application_supported, true);
+    const holder = await scalar("SELECT public.save_ipo_demat_account('Second investor', 'Personal', 'self', 'Broker')");
+    const extra = { ...draft, company_id: company };
+    const key = randomUUID();
+    const [second] = await save(extra, key, holder);
+    assert.deepEqual((await read()).applications.map(({ company_id: id }) => id), [company, company]);
+    const summary = await scalar("SELECT public.get_finance_scope('ledger')");
+    assert.equal(summary.accounts[bank].ipo_committed, 400);
+
+    const other = await setUp(outsider);
+    await assert.rejects(save({ ...extra, account_id: other.bank }, randomUUID(), other.demat), /IPO is unavailable/);
+    assert.deepEqual((await read()).applications, []);
+    await signIn(investor);
+    const editAllotment = (date) => scalar('SELECT public.update_ipo_portfolio_application($1, $2, $3)',
+      [first, randomUUID(), { ...draft, allotment_date: date, demat_id: demat, lots: 1 }]);
+    await editAllotment(day);
+    await assert.rejects(save({ ...extra, application_date: yesterday, allotment_date: day }, randomUUID(), holder), /IPO is closed/);
+    await assert.rejects(save({ ...draft, allotment_date: '' }), /IPO is closed/);
+    assert.deepEqual(await save(extra, key, holder), [second]);
+    await editAllotment('');
+    await assert.rejects(save(extra, randomUUID(), holder), /Set this IPO's allotment date/);
+    assert.equal((await read()).applications.length, 2);
   });
 
   await t.test('finance reports keep 100,000 transactions on the database and protect each workspace', async (reportTest) => {
