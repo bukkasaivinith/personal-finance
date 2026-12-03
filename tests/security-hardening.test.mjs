@@ -346,6 +346,21 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.equal(analysis.trend.length, 24);
     assert.equal(analysis.balances[account], 50100);
 
+    const monthlyDashboard = await measure('Current-month dashboard', "SELECT public.get_finance_dashboard('2026-11-01', '2026-11-15')");
+    const monthlyAnalysis = await scalar("SELECT public.get_finance_analysis($1, '2026-11-15', 'day')",
+      [{ from: '2026-11-01', to: '2026-11-15' }]);
+    const { income, expense, flows, categories } = monthlyDashboard.dashboard;
+    assert.ok(income > 0 && income < analysis.income);
+    assert.ok(expense > 0 && expense < analysis.expense);
+    assert.equal(income, monthlyAnalysis.income);
+    assert.equal(expense, monthlyAnalysis.expense);
+    assert.deepEqual(flows.at(-1), { month: '2026-11-01', income, expense });
+    assert.deepEqual(categories, [{ name: 'Uncategorised', total: expense }]);
+    assert.deepEqual(monthlyDashboard.accounts, dashboard.accounts);
+    const emptyMonth = await scalar("SELECT public.get_finance_dashboard('2027-01-01', '2027-01-01')");
+    assert.equal(emptyMonth.dashboard.income, 0);
+    assert.equal(emptyMonth.dashboard.expense, 0);
+
     const savings = await scalar(`INSERT INTO public.savings_entries (name, amount, saved_on, storage_type)
       VALUES ('Emergency fund', 50, '2026-01-01', 'cash') RETURNING id`);
     await db.query("SELECT public.record_savings_movement($1, $2, 'deposit', 25, '', $3)", [savings, randomUUID(), account]);
@@ -363,9 +378,13 @@ test('administrator approval and attachment rate limits are enforced by the data
     await signIn(replacement);
     assert.deepEqual((await scalar('SELECT public.get_finance_rows()')).rows, []);
     assert.deepEqual((await scalar("SELECT public.get_finance_scope('ledger')")).accounts, {});
+    const foreignDashboard = await scalar("SELECT public.get_finance_dashboard('2026-11-01', '2026-11-15')");
+    assert.deepEqual(foreignDashboard.accounts, {});
+    assert.equal(foreignDashboard.dashboard.income, 0);
     await assert.rejects(db.query('SELECT * FROM app_security.finance_ledger LIMIT 1'), { code: '42501' });
     await db.exec('RESET ROLE; SET ROLE anon');
     await assert.rejects(db.query('SELECT public.get_finance_rows()'), { code: '42501' });
+    await assert.rejects(db.query("SELECT public.get_finance_dashboard('2026-11-01', '2026-11-15')"), { code: '42501' });
     await db.exec('RESET ROLE');
     await db.query("UPDATE auth.sessions SET not_after = now() - interval '1 day' WHERE id = $1", [replacement.sessionId]);
     await db.exec('SET ROLE authenticated');

@@ -177,7 +177,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
         const { id, email, user_metadata: metadata } = session.user;
         return json([{ id, email, first_name: metadata.first_name ?? 'Fixture', last_name: metadata.last_name ?? 'Owner' }]);
       }
-      if (name === 'get_finance_scope') return json({ code: 'PGRST202', message: 'Fixture report migration is pending' }, 404);
+      if (name === 'get_finance_scope' || name === 'get_finance_dashboard') return json({ code: 'PGRST202', message: 'Fixture report migration is pending' }, 404);
       if (name === 'get_finance_transaction_page') {
         if (ledgerError) return json({ code: 'XX000', message: 'PRIVATE_FIXTURE_DATABASE_DIAGNOSTIC' }, 500);
         assert.equal(authorization, 'Bearer ' + session.access_token);
@@ -321,7 +321,7 @@ test('finance pages show recent records while waiting for the next authorized re
   const isLedgerUrl = (url) => url.origin === api && url.pathname === '/rest/v1/rpc/get_finance_transaction_page';
   await page.goto(origin + '/');
   await signIn(page);
-  await page.getByText('Received across all entries').waitFor();
+  await page.getByText('Received this month').waitFor();
   assert.equal(rpcCalls.filter((name) => name === 'get_finance_transaction_page').length, 1);
 
   const releaseResponse = Promise.withResolvers();
@@ -358,7 +358,7 @@ test('finance pages show recent records while waiting for the next authorized re
   }));
   await openFinancePage(page, 'Dashboard');
   await waitForHeading(page, 'We could not load your records');
-  assert.equal(await page.getByText('Received across all entries').count(), 0);
+  assert.equal(await page.getByText('Received this month').count(), 0);
   await openFinancePage(page, 'Transactions');
   await waitForHeading(page, 'We could not load your records');
   assert.equal(await page.getByRole('row').filter({ hasText: 'Updated by the server' }).count(), 0);
@@ -588,26 +588,30 @@ test('large ledgers load summaries and one page of rows through the browser', { 
   const { browser, origin } = await startFixture(t);
   const { page, rpcCalls } = await newPage(browser);
   const total = 100_000;
-  const date = new Date().toISOString().slice(0, 10);
+  const date = new Intl.DateTimeFormat('sv-SE').format(new Date());
+  const monthStart = date.slice(0, 7) + '-01';
   const row = (number, name = 'Transaction ' + number) => ({
     id: 'ledger-' + number, name, amount: 2, kind: 'income', source: 'manual', date, time: null,
     account_id: fixtureId, account_name: 'Test account', category_id: null, category_name: null,
     to_account_id: null, to_account_name: null, recurring_entry_id: null, investment_id: null,
   });
   const pageRequests = [];
-  await page.route(/\/rest\/v1\/rpc\/get_finance_(scope|rows|facets|analysis)$/, (route) => {
+  await page.route(/\/rest\/v1\/rpc\/get_finance_(scope|dashboard|rows|facets|analysis)$/, (route) => {
     const request = route.request();
     if (request.method() !== 'POST') return route.fallback();
     assert.equal(request.headers().authorization, 'Bearer ' + model.access_token);
     const input = request.postDataJSON();
     const endpoint = new URL(request.url()).pathname.split('_').at(-1);
     let data;
-    if (endpoint === 'scope') {
-      data = { version: 1, dashboard: { income: total * 2, expense: 0, flows: [], categories: [], recent: [row(1)] } };
+    if (endpoint === 'dashboard' || endpoint === 'scope') {
+      if (endpoint === 'dashboard') assert.deepEqual(input, { p_month: monthStart, p_through: date });
+      data = { version: 1, dashboard: { income: 100, expense: 32, flows: [], categories: [], recent: [row(1)] } };
     } else if (endpoint === 'facets') {
       data = { from: date, to: date, facets: [row(1)] };
     } else if (endpoint === 'analysis') {
-      data = { income: total * 2, expense: 0, total, savingsDeposits: 0, largestIncome: { name: row(1).name, amount: 2 },
+      assert.equal(input.p_filters.from, monthStart);
+      assert.equal(input.p_filters.to, date);
+      data = { income: 100, expense: 32, total, savingsDeposits: 0, largestIncome: { name: row(1).name, amount: 2 },
         largestExpense: null, groups: [], balances: {}, previous: null, trend: [row(1)],
         rows: Array.from({ length: 25 }, (_, index) => row(index + 1)) };
     } else {
@@ -625,7 +629,9 @@ test('large ledgers load summaries and one page of rows through the browser', { 
 
   await page.goto(origin + '/');
   await signIn(page);
-  await page.getByText('Received across all entries').waitFor();
+  const metrics = () => page.locator('.metric-card');
+  await metrics().filter({ hasText: 'Received this month' }).getByText('₹100', { exact: true }).waitFor();
+  await metrics().filter({ hasText: 'Spent this month' }).getByText('₹32', { exact: true }).waitFor();
   await page.getByText('Transaction 1', { exact: true }).waitFor();
   await openFinancePage(page, 'Transactions');
   await page.getByText('Showing 1–25 of 100000', { exact: true }).waitFor();
@@ -637,6 +643,8 @@ test('large ledgers load summaries and one page of rows through the browser', { 
   assert.deepEqual(pageRequests.map(({ p_offset }) => p_offset), [0, 25, 0]);
   await openFinancePage(page, 'Analysis');
   await page.getByText('100000 transactions in your filtered view').waitFor();
+  await metrics().filter({ has: page.getByText('Income', { exact: true }) }).getByText('₹100', { exact: true }).waitFor();
+  await metrics().filter({ has: page.getByText('Expenses', { exact: true }) }).getByText('₹32', { exact: true }).waitFor();
   assert.equal(rpcCalls.includes('get_finance_transaction_page'), false);
 });
 
@@ -929,7 +937,7 @@ test('finance entry screens use three fixed types and preserve legacy records', 
   assert.equal(await page.getByText('Legacy custom type', { exact: true }).count(), 0);
 
   await openFinancePage(page, 'Dashboard');
-  await page.getByText('Received across all entries').waitFor();
+  await page.getByText('Received this month').waitFor();
   await page.getByRole('button', { name: 'Add transaction', exact: true }).first().click();
   const form = page.getByRole('dialog', { name: 'Add transaction' });
   const type = form.getByRole('combobox', { name: 'Type', exact: true });

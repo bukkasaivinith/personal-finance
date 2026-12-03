@@ -229,10 +229,10 @@ export function currentMonthKey(): string {
   return todayKey().slice(0, 7);
 }
 
-export function recentMonthKeys(count: number): string[] {
-  const now = new Date();
+export function recentMonthKeys(count: number, month: string): string[] {
+  const [year, monthNumber] = month.split('-').map(Number);
   return Array.from({ length: count }, (_, index) =>
-    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - index, 1)).toISOString().slice(0, 7),
+    new Date(Date.UTC(year, monthNumber - index - 1, 1)).toISOString().slice(0, 7),
   );
 }
 

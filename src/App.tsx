@@ -28,7 +28,7 @@ import {
 } from '@/lib/finance';
 import { athleteActivitiesPath, athleteTabPath, habitNavigation, pageCopy, readAthleteTab, sidebarNavigation, viewPaths, workspaceNavigation, type View } from '@/lib/navigation';
 import { useFinanceData } from '@/lib/use-finance-data';
-import { analyzeTransactions, emptyTransactionAnalysisFilters } from '@/lib/transaction-analysis';
+import { transactionAnalysisRange } from '@/lib/transaction-analysis';
 
 const GoalsView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.GoalsView })));
 const RecurringView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.RecurringView })));
@@ -43,8 +43,6 @@ const HabitTracker = lazy(() => import('@/components/habit-tracker').then((modul
 const SetupView = lazy(() => import('@/components/setup-views').then((module) => ({ default: module.SetupView })));
 
 type ModalKind = 'transaction' | 'account' | 'ipo' | 'ipo-demat';
-
-const monthOptions = recentMonthKeys(6);
 
 const emptyFinance: FinanceData = {
   standardTypes: [],
@@ -95,7 +93,8 @@ export default function App() {
   const [canExportCsv, setCanExportCsv] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
   const exportRequests = useRef(new Set<AbortController>());
-  const selectedMonth = monthOptions[0];
+  const { from: monthStart, to: today } = transactionAnalysisRange('month');
+  const selectedMonth = monthStart.slice(0, 7);
 
   useEffect(() => { setRecurringChecked(false); }, [activeOwnerId]);
   useEffect(() => {
@@ -106,28 +105,26 @@ export default function App() {
   const usableCategories = useMemo(() => categories.filter(isUsable), [categories]);
   const position = useMemo(() => netPosition(accounts, transactions), [accounts, transactions]);
   const dashboard = data.report?.dashboard;
-  const spendingCategories = useMemo(() => dashboard
-    ? dashboard.categories.map(({ name, total }) => ({
-      name, total, share: Math.round((total / (dashboard.flows.find(({ month }) => month.slice(0, 7) === selectedMonth)?.expense || 1)) * 100),
-    }))
-    : summarizeMonth(transactions, selectedMonth).categories, [dashboard, transactions, selectedMonth]);
-  const dashboardTotals = useMemo(() => {
+  const dashboardSummary = useMemo(() => {
     if (activeView !== 'overview') return null;
-    const { income, expense } = dashboard ?? analyzeTransactions(transactions, emptyTransactionAnalysisFilters);
+    const months = recentMonthKeys(6, selectedMonth).reverse();
+    if (!dashboard) {
+      const entries = transactions.filter(({ date }) => date <= today);
+      return { ...summarizeMonth(entries, selectedMonth), flows: monthlyFlows(entries, months) };
+    }
+    const { income, expense } = dashboard;
     return {
       income,
       expense,
-      accountBalance: position.assets,
-      savingsBalance: data.savingsSummary?.balance ?? 0,
-      savingsAccountCount: data.savingsSummary?.accountCount ?? 0,
+      categories: dashboard.categories.map(({ name, total }) => ({
+        name, total, share: Math.round((total / (expense || 1)) * 100),
+      })),
+      flows: months.map((month) => {
+        const flow = dashboard.flows.find((entry) => entry.month.slice(0, 7) === month);
+        return { month, income: flow?.income ?? 0, expense: flow?.expense ?? 0 };
+      }),
     };
-  }, [activeView, dashboard, transactions, position.assets, data.savingsSummary]);
-  const flows = useMemo(() => dashboard
-    ? [...monthOptions].reverse().map((month) => {
-      const flow = dashboard.flows.find((entry) => entry.month.slice(0, 7) === month);
-      return { month, income: flow?.income ?? 0, expense: flow?.expense ?? 0 };
-    })
-    : monthlyFlows(transactions, [...monthOptions].reverse()), [dashboard, transactions]);
+  }, [activeView, dashboard, transactions, selectedMonth, today]);
   const sorted = useMemo(() => sortByDate(transactions), [transactions]);
   const visibleTransactions = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -299,13 +296,19 @@ export default function App() {
     );
     switch (activeView) {
       case 'overview':
-        return dashboardTotals && (
+        return dashboardSummary && (
           <DashboardView
             accounts={usableAccounts}
             transactions={sorted}
-            categories={spendingCategories}
-            totals={dashboardTotals}
-            flows={flows}
+            categories={dashboardSummary.categories}
+            totals={{
+              income: dashboardSummary.income,
+              expense: dashboardSummary.expense,
+              accountBalance: position.assets,
+              savingsBalance: data.savingsSummary?.balance ?? 0,
+              savingsAccountCount: data.savingsSummary?.accountCount ?? 0,
+            }}
+            flows={dashboardSummary.flows}
             userName={profile?.firstName ?? undefined}
             onAddAccount={() => setModal('account')}
             onAddTransaction={() => setModal('transaction')}

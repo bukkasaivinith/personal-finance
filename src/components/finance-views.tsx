@@ -275,13 +275,13 @@ export function DashboardView({
         <Metric
           label="Income"
           value={formatMoney(totals.income)}
-          foot="Received across all entries"
+          foot="Received this month"
           icon={<ArrowDownLeft size={16} />}
         />
         <Metric
           label="Expenses"
           value={formatMoney(totals.expense)}
-          foot="Spent across all entries"
+          foot="Spent this month"
           icon={<ArrowUpRight size={16} />}
         />
         <Metric
@@ -754,14 +754,14 @@ function dateOffset(date: Date, days: number): string {
 
 function rangeForPreset(range: Exclude<AnalyticsRange, 'custom' | 'all'>) {
   const now = new Date();
+  if (range === 'monthly') return transactionAnalysisRange('month', now);
   const end = dateOffset(now, 0);
   if (range === 'yearly') return { from: end.slice(0, 4) + '-01-01', to: end };
-  if (range === 'daily') return { from: end, to: end };
   if (range === 'weekly') {
     const mondayOffset = (now.getDay() + 6) % 7;
     return { from: dateOffset(now, -mondayOffset), to: end };
   }
-  return { from: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`, to: end };
+  return { from: end, to: end };
 }
 
 function statementAccount(transaction: AnalyticsTransaction): string {

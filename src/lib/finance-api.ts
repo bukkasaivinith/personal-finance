@@ -19,7 +19,6 @@ import {
   type TransactionDraft,
   type TransactionKind,
   isUsable,
-  recentMonthKeys,
 } from '@/lib/finance';
 import { loadFinanceScopeSummary, reportTransaction } from '@/lib/finance-reports';
 import { supabase } from '@/lib/supabase';
@@ -299,7 +298,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
   }
   if (investmentTypeId) investmentTypesQuery.eq('id', investmentTypeId);
   const summary = ['dashboard', 'ledger', 'transactions', 'analytics', 'recurring'].includes(scope)
-    ? loadFinanceScopeSummary(scope, recentMonthKeys(1)[0], signal) : Promise.resolve(null);
+    ? loadFinanceScopeSummary(scope, signal) : Promise.resolve(null);
   const history = ['ledger', 'dashboard', 'transactions', 'analytics', 'recurring', 'export'].includes(scope) || recurringId || recordId('transactions');
   const [typeResult, categoryResult, linkResult, accountResult, transactionRows, budgetResult, recurringResult, investmentResult,
     investmentTypeResult, withdrawalResult, ipoLinks, transactionUsage, savingsActivity, savingsSummary, report] = await Promise.all([

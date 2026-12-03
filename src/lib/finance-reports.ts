@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { publicApiError } from '@/lib/public-api-error';
 import type { AnalyticsTransaction, Transaction } from '@/lib/finance';
-import type { AnalyticsFacet, TransactionAnalysisFilters } from '@/lib/transaction-analysis';
+import { transactionAnalysisRange, type AnalyticsFacet, type TransactionAnalysisFilters } from '@/lib/transaction-analysis';
 
 export const financePageSize = 25;
 
@@ -78,8 +78,11 @@ function reportError(error: { code?: string; message: string }): Error {
   return publicApiError(error, 'Could not load your records. Please try again.');
 }
 
-export async function loadFinanceScopeSummary(scope: string, month: string, signal?: AbortSignal): Promise<FinanceScopeSummary | null> {
-  let request = supabase.rpc('get_finance_scope', { p_scope: scope, p_month: month + '-01' });
+export async function loadFinanceScopeSummary(scope: string, signal?: AbortSignal): Promise<FinanceScopeSummary | null> {
+  const { from, to } = transactionAnalysisRange('month');
+  let request = scope === 'dashboard'
+    ? supabase.rpc('get_finance_dashboard', { p_month: from, p_through: to })
+    : supabase.rpc('get_finance_scope', { p_scope: scope, p_month: from });
   if (signal) request = request.abortSignal(signal);
   const { data, error } = await request;
   if (error?.code === 'PGRST202') return null;
