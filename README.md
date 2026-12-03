@@ -48,15 +48,15 @@ The build intentionally stops if either required environment variable is missing
 
 ## Database migrations
 
-### Phone app and browser approval
+### Website and phone sign-in
 
-Apply [20261202110000_finance_companion_sessions.sql](supabase/migrations/20261202110000_finance_companion_sessions.sql) after the finance report migration, then deploy the matching website build. Install the website to your Home Screen on iPhone or Android. Open the installed app to start on the transaction form at `/mobile`.
+Apply [20261202110000_finance_companion_sessions.sql](supabase/migrations/20261202110000_finance_companion_sessions.sql) after the finance report migration, then apply [20261203110000_simplify_finance_sign_in.sql](supabase/migrations/20261203110000_simplify_finance_sign_in.sql) before deploying the matching website build.
 
-1. Sign in on the website and open **Settings → Pair your phone**. Generate a pairing code.
-2. Sign in to the installed app with the same account and enter the pairing code. Save the recovery code somewhere private.
-3. For a fresh website sign-in, generate a browser code under **Access codes** on your paired phone. The browser code expires after five minutes and works once. Approval replaces the previous browser session while the phone stays signed in.
+Sign in with the same email and password on the website and installed app. Each device can stay signed in independently. A fresh website tab asks for sign-in. The app saves its own session across launches. Install it to your Home Screen on iPhone or Android to start on the transaction form at `/mobile`.
 
-Use the recovery code on the website approval screen if you lose the phone. This removes the old pairing and lets you pair again. Before pairing, the website uses the original single-session rule.
+Use **Settings → Change password** to update your password with your current password. Under the Supabase **Authentication → Sign In / Providers → Email** settings, enable **Require current password when updating** to enforce the same check on direct Auth requests. [Supabase password security](https://supabase.com/docs/guides/auth/password-security#require-current-password-when-changing-password)
+
+Filter off shows all accounts and remembers the selected accounts for the next time it is turned on.
 
 The SQL migrations in `supabase/migrations` define the finance tables and audit trail. Apply any unapplied migrations to the same Supabase project before testing the deployed app.
 

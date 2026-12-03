@@ -1,8 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Activity, ArrowDownLeft, ArrowLeft, ArrowLeftRight, ArrowUpRight, ChartNoAxesCombined, Check, ChevronRight, Eye, EyeOff, History, Home, ListChecks, LogOut, ShieldCheck, Wallet } from 'lucide-react';
+import { Activity, ArrowDownLeft, ArrowLeft, ArrowLeftRight, ArrowUpRight, ChartNoAxesCombined, Check, ChevronRight, Eye, EyeOff, Filter, History, Home, LayoutGrid, List, ListChecks, LogOut, Wallet } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
-import { FinanceAccessCode } from '@/components/finance-access-code';
 import { RupeeInput } from '@/components/rupee-input';
 import { Select } from '@/components/select';
 import { signOut } from '@/lib/auth-api';
@@ -31,7 +30,7 @@ const phoneTabs = [
   { view: 'athlete', label: 'Athlete Hub', icon: Activity, href: viewPaths.athlete + '?entry=new', action: 'Add activity' },
 ] as const;
 type PhoneTab = typeof phoneTabs[number]['view'];
-type PhoneView = PhoneTab | 'balances' | 'recent' | 'access';
+type PhoneView = PhoneTab | 'balances' | 'recent';
 
 function byRecency<T extends { id: string }>(options: T[], recentIds: (string | null)[]) {
   const order = [...new Set(recentIds)];
@@ -58,8 +57,8 @@ function BalanceScreen({ owner, onAccount }: { owner: string; onAccount: (id: st
     id: saving.id, name: saving.name, amount: saving.balance, kind: 'Savings', entry: false,
   })));
   const settings = overrides ?? preferences.data;
-  const selected = settings?.accounts ?? null;
-  const visible = selected === null ? allAccounts : allAccounts.filter((account) => selected.includes(account.id));
+  const selected = new Set(settings?.selectedAccounts);
+  const visible = settings?.filterEnabled ? allAccounts.filter((account) => selected.has(account.id)) : allAccounts;
   const total = visible.reduce((sum, account) => sum + Math.round(account.amount * 100), 0) / 100;
   const errors = finance.loadError || savings.error || preferences.error;
 
@@ -84,17 +83,27 @@ function BalanceScreen({ owner, onAccount }: { owner: string; onAccount: (id: st
     </section>
     <fieldset className="phone-balance-controls" disabled={saving}>
       <legend className="sr-only">Balance display</legend>
-      <div className="phone-segments" aria-label="Accounts to show">
-        <button type="button" aria-pressed={selected === null} onClick={() => void changePreferences({ ...settings, accounts: null })}>All accounts</button>
-        <button type="button" aria-pressed={selected !== null} onClick={() => void changePreferences({ ...settings, accounts: selected ?? allAccounts.map(({ id }) => id) })}>Selected</button>
+      <div className="phone-balance-toolbar">
+        <div className="phone-segments phone-layout-switch" role="group" aria-label="Balance layout">
+          <button type="button" aria-pressed={settings.layout === 'cards'} onClick={() => {
+            if (settings.layout !== 'cards') void changePreferences({ ...settings, layout: 'cards' });
+          }}><LayoutGrid size={17} /> Grid</button>
+          <button type="button" aria-pressed={settings.layout === 'list'} onClick={() => {
+            if (settings.layout !== 'list') void changePreferences({ ...settings, layout: 'list' });
+          }}><List size={18} /> List</button>
+        </div>
+        <button type="button" className="secondary-button phone-balance-filter" aria-pressed={settings.filterEnabled}
+          disabled={!allAccounts.length} onClick={() => void changePreferences({
+            ...settings,
+            filterEnabled: !settings.filterEnabled,
+            selectedAccounts: settings.selectedAccounts ?? allAccounts.map(({ id }) => id),
+          })}><Filter size={17} /> Filter</button>
       </div>
-      <div className="phone-segments" aria-label="Balance layout">
-        <button type="button" aria-pressed={settings.layout === 'list'} onClick={() => void changePreferences({ ...settings, layout: 'list' })}>List</button>
-        <button type="button" aria-pressed={settings.layout === 'cards'} onClick={() => void changePreferences({ ...settings, layout: 'cards' })}>Cards</button>
-      </div>
-      {selected !== null ? <details className="phone-account-filter"><summary>Choose accounts</summary>
-        {allAccounts.map(({ id, name }) => <label key={id}><input type="checkbox" checked={selected.includes(id)} onChange={(event) => {
-          void changePreferences({ ...settings, accounts: event.target.checked ? [...selected, id] : selected.filter((account) => account !== id) });
+      {settings.filterEnabled ? <details className="phone-account-filter" open><summary>Choose accounts</summary>
+        {allAccounts.map(({ id, name }) => <label key={id}><input type="checkbox" checked={selected.has(id)} onChange={(event) => {
+          if (event.target.checked) selected.add(id);
+          else selected.delete(id);
+          void changePreferences({ ...settings, selectedAccounts: [...selected] });
         }} />{name}</label>)}
       </details> : null}
     </fieldset>
@@ -109,20 +118,27 @@ function BalanceScreen({ owner, onAccount }: { owner: string; onAccount: (id: st
   </>;
 }
 
-type BalancePreferences = { layout: 'list' | 'cards'; accounts: string[] | null };
+type BalancePreferences = { layout: 'list' | 'cards'; selectedAccounts: string[] | null; filterEnabled: boolean };
 
 async function loadBalancePreferences(signal?: AbortSignal, next?: BalancePreferences): Promise<BalancePreferences> {
-  let request = supabase.rpc('finance_phone_balance_preferences', next ? { p_layout: next.layout, p_accounts: next.accounts } : {});
+  let request = supabase.rpc('finance_phone_balance_preferences', next ? {
+    p_layout: next.layout, p_accounts: next.selectedAccounts, p_filter_enabled: next.filterEnabled,
+  } : {});
   if (signal) request = request.abortSignal(signal);
   const { data, error } = await request;
   if (error) throw publicApiError(error, 'Could not load balance preferences.');
-  return data as BalancePreferences;
+  const preferences = data as { layout: 'list' | 'cards'; accounts: string[] | null; selected_accounts?: string[] | null; filter_enabled?: boolean };
+  return {
+    layout: preferences.layout,
+    selectedAccounts: preferences.selected_accounts ?? preferences.accounts,
+    filterEnabled: preferences.filter_enabled ?? (preferences.accounts !== null),
+  };
 }
 
 export function MobileApp() {
   const [params, setParams] = useSearchParams();
   const requestedView = params.get('view');
-  const auxiliary = requestedView === 'balances' || requestedView === 'recent' || requestedView === 'access' ? requestedView : null;
+  const auxiliary = requestedView === 'balances' || requestedView === 'recent' ? requestedView : null;
   const activeTab = phoneTabs.find((tab) => tab.view === requestedView) ?? phoneTabs[0];
   const view: PhoneView = auxiliary ?? activeTab.view;
   const open = (next: PhoneView) => setParams(next === 'entry' ? {} : { view: next });
@@ -222,7 +238,7 @@ export function MobileApp() {
   }
 
   const title = view === 'entry' ? editingId ? 'Edit transaction' : 'New Transaction'
-    : view === 'balances' ? 'Account balances' : view === 'recent' ? 'Recent entries' : view === 'access' ? 'Access codes' : activeTab.label;
+    : view === 'balances' ? 'Account balances' : view === 'recent' ? 'Recent entries' : activeTab.label;
 
   return <div className="phone-workspace">
     <main className="phone-content">
@@ -230,7 +246,6 @@ export function MobileApp() {
         <Link className="phone-brand" to={mobilePath}><span className="brand-mark" aria-hidden="true">₹</span><b>Personal Financing</b></Link>
         <div className="phone-header-actions">
           {!isFinancePhoneApp ? <Link className="phone-icon" to={viewPaths.overview} aria-label="Open dashboard"><Home size={17} /></Link> : null}
-          {isFinancePhoneApp ? <button className="phone-icon" type="button" aria-label="Access codes" disabled={saving} onClick={() => open('access')}><ShieldCheck size={19} /></button> : null}
           <button className="phone-icon" type="button" aria-label="Sign out" disabled={saving} onClick={() => void signOut()}><LogOut size={17} /></button>
         </div>
       </header>
@@ -304,9 +319,6 @@ export function MobileApp() {
                 <strong>{formatMoney(row.amount)}</strong><ChevronRight size={17} />
               </button>)}
       </section> : null}
-
-      {view === 'access' && isFinancePhoneApp ? <section className="surface-card"><p className="card-note">Generate a one-time code to approve a new browser. Your phone will stay signed in.</p>
-        <FinanceAccessCode purpose="browser" /></section> : null}
 
       {'href' in activeTab ? <section className="surface-card phone-shortcut"><Link className="primary-button" to={activeTab.href}>{activeTab.action}<ChevronRight size={16} /></Link></section> : null}
     </main>

@@ -13,7 +13,7 @@ function Brand() {
   return <div className="auth-brand"><span className="auth-brand-mark"><IndianRupee size={23} /></span><strong>Personal Financing</strong><small>Personal finance</small></div>;
 }
 
-function PasswordInput({ id, label, value, onChange, placeholder, autoComplete, disabled }: { id: string; label: string; value: string; onChange: (value: string) => void; placeholder: string; autoComplete: string; disabled: boolean }) {
+export function PasswordInput({ id, label, value, onChange, placeholder, autoComplete, disabled }: { id: string; label: string; value: string; onChange: (value: string) => void; placeholder: string; autoComplete: string; disabled: boolean }) {
   const [visible, setVisible] = useState(false);
   return <div className="auth-field"><label htmlFor={id}>{label}</label><div className="auth-input"><input id={id} type={visible ? 'text' : 'password'} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete={autoComplete} maxLength={128} disabled={disabled} /><button type="button" className="auth-input-toggle" onClick={() => setVisible((current) => !current)} aria-label={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}>{visible ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></div>;
 }

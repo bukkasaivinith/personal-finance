@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.222.0",
-    "@supabase/supabase-js": "^2.57.4",
+    "@supabase/supabase-js": "^2.119.0",
     "@tesseract.js-data/eng": "1.0.0",
     "jszip": "^3.10.2",
     "lucide-react": "^0.446.0",

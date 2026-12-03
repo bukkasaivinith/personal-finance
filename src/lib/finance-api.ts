@@ -153,7 +153,7 @@ async function loadWorkspaceTransactions(workspaceOwnerId: string, signal?: Abor
 export async function hasWorkspaceTransactions(ownerId: string, signal: AbortSignal): Promise<boolean> {
   const { data, error } = await supabase.rpc('get_finance_transaction_page', { p_owner_id: ownerId, p_limit: 1 }).select('id').abortSignal(signal);
   if (error) failWith(error);
-  return Boolean(data?.length);
+  return Array.isArray(data) && data.length > 0;
 }
 
 async function loadTransactionUsage(ownerId: string, signal?: AbortSignal): Promise<FinanceData['transactionUsage']> {

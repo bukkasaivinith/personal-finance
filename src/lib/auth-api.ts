@@ -1,7 +1,6 @@
-import { clearFinanceTabSession, supabase } from '@/lib/supabase';
+import { clearFinanceTabSession, createPasswordCheckClient, supabase } from '@/lib/supabase';
 import { publicApiError } from '@/lib/public-api-error';
-import { activateCurrentSingleDeviceSession, endCurrentSingleDeviceSession, FinanceDeviceApprovalRequired } from '@/lib/session-api';
-import { isFinancePhoneApp } from '@/lib/phone-runtime';
+import { endFinanceSession } from '@/lib/session-api';
 import { browserSessionId } from '@/lib/session-identity';
 
 export const PASSWORD_MIN_LENGTH = 12;
@@ -98,12 +97,8 @@ export async function signIn(email: string, password: string): Promise<void> {
   if (!error) {
     try {
       await requireFinanceWorkspaceAccess();
-      if (!isFinancePhoneApp) {
-        await activateCurrentSingleDeviceSession();
-        await recordAuthenticatedActivity('signed_in');
-      }
+      await recordAuthenticatedActivity('signed_in');
     } catch (caught) {
-      if (caught instanceof FinanceDeviceApprovalRequired) return;
       await closeFinanceSession();
       throw caught;
     }
@@ -119,6 +114,40 @@ export async function sendPasswordReset(email: string): Promise<void> {
   const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
   if (error?.status === 429) throw new Error('Please wait before requesting another link.');
   if (error) throw new Error('We could not send the reset link. Please try again.');
+}
+
+export async function changeFinancePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const { data: { session }, error } = await supabase.auth.getSession();
+  const sessionId = session && browserSessionId(session.access_token);
+  if (error || !sessionId || !session?.user.email) throw new Error('Please sign in again to change your password.');
+
+  // Verify through Auth even when the project's current-password setting is
+  // disabled. The temporary login never replaces this browser's session.
+  const { auth: passwordCheck } = createPasswordCheckClient();
+  const verification = await passwordCheck.signInWithPassword({ email: session.user.email, password: currentPassword });
+  if (verification.error?.status === 429) throw new Error('Too many attempts. Please wait and try again.');
+  if (verification.error?.code === 'invalid_credentials') throw new Error('Your current password is incorrect.');
+  if (verification.error || !verification.data.session) throw new Error('We could not verify your current password. Please try again.');
+  try {
+    const { data } = await supabase.auth.getSession();
+    if (verification.data.user?.id !== session.user.id || !data.session
+      || browserSessionId(data.session.access_token) !== sessionId) {
+      throw new Error('Your session changed. Please sign in again.');
+    }
+    const { error: changeError } = await supabase.auth.updateUser({
+      password: newPassword,
+      current_password: currentPassword,
+    });
+    if (!changeError) return;
+    if (changeError.code === 'current_password_mismatch') throw new Error('Your current password is incorrect.');
+    if (changeError.code === 'same_password') throw new Error('Choose a new password that differs from your current password.');
+    if (changeError.code === 'weak_password') throw new Error('Choose a stronger new password.');
+    if (changeError.code === 'reauthentication_needed') throw new Error('Sign out and sign back in before changing your password.');
+    if (changeError.status === 429) throw new Error('Too many attempts. Please wait and try again.');
+    throw new Error('We could not change your password. Please try again.');
+  } finally {
+    await passwordCheck.signOut({ scope: 'local' }).catch(() => {});
+  }
 }
 
 export type PasswordRecoverySession = {
@@ -152,7 +181,7 @@ export async function closeFinanceSession(scope: 'local' | 'global' = 'local'): 
 export async function signOut(): Promise<void> {
   await recordAuthenticatedActivity('signed_out');
   try {
-    await endCurrentSingleDeviceSession();
+    await endFinanceSession();
   } catch {
     // A failed server-side sign-out should still close the browser session.
   } finally {

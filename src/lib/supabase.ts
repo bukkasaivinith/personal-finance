@@ -1,9 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { isFinancePhoneApp } from '@/lib/phone-runtime';
 
-// A finance session survives refreshes in this browser tab but not closing the tab
-// or browser. This is deliberately more private than the Supabase default
-// localStorage session and avoids storing the session on shared devices.
+// Website sessions belong to the browser tab. The installed phone app keeps
+// its own sign-in between launches.
 const storage = isFinancePhoneApp ? window.localStorage : window.sessionStorage;
 const authStorage = {
   getItem: (key: string) => storage.getItem(key),
@@ -24,6 +23,17 @@ export const supabase = createClient(supabaseUrl, import.meta.env.VITE_SUPABASE_
     detectSessionInUrl: true,
   },
 });
+
+export function createPasswordCheckClient() {
+  return createClient(supabaseUrl, import.meta.env.VITE_SUPABASE_ANON_KEY, {
+    auth: {
+      storageKey: authStorageKey + '-password-check-' + crypto.randomUUID(),
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
 
 export function isFinanceTabSession(accessToken: string | null): boolean {
   const stored = authStorage.getItem(authStorageKey);

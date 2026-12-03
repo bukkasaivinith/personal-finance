@@ -16,7 +16,8 @@ test('administrator approval and attachment rate limits are enforced by the data
     CREATE SCHEMA extensions;
     CREATE TABLE auth.users (
       id uuid PRIMARY KEY, email text, created_at timestamptz DEFAULT now(),
-      email_confirmed_at timestamptz DEFAULT now(), raw_user_meta_data jsonb DEFAULT '{}'
+      email_confirmed_at timestamptz DEFAULT now(), last_sign_in_at timestamptz DEFAULT now(),
+      raw_user_meta_data jsonb DEFAULT '{}'
     );
     CREATE TABLE auth.sessions (
       id uuid PRIMARY KEY, user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -105,75 +106,72 @@ test('administrator approval and attachment rate limits are enforced by the data
   const activityId = await saveWorkout();
   assert.equal((await scalar('SELECT public.athlete_get_activity_page($1)', [activityId])).media.length, 1);
 
-  await t.test('a paired phone keeps exactly one independently approved browser', async () => {
+  await t.test('website and phone sessions work independently without codes', async () => {
     await db.exec('RESET ROLE');
-    const browser = await addUser('paired-owner@example.test');
-    const addSession = async () => {
+    const browser = await addUser('multi-device-owner@example.test');
+    const addSession = async (age = '0 days', notAfter = null) => {
       await db.exec('RESET ROLE');
       const sessionId = randomUUID();
-      await db.query('INSERT INTO auth.sessions (id, user_id) VALUES ($1, $2)', [sessionId, browser.userId]);
+      await db.query('INSERT INTO auth.sessions (id, user_id, created_at, not_after) VALUES ($1, $2, now() - $3::interval, $4)',
+        [sessionId, browser.userId, age, notAfter]);
       return { ...browser, sessionId };
     };
-    const phone = await addSession();
+    const phone = await addSession('60 days');
     const otherBrowser = await addSession();
-    const thirdBrowser = await addSession();
-    const phoneKey = 'ab'.repeat(32);
+    const expired = await addSession('1 day', '2020-01-01');
     const isActive = () => scalar('SELECT public.validate_current_single_device_session()');
-    const activatePhone = (key) => scalar('SELECT public.activate_finance_phone($1)', [key]);
-    const code = (purpose) => scalar('SELECT public.create_finance_access_code($1)', [purpose]);
-    const pair = (key) => scalar('SELECT public.pair_finance_phone($1, $2)', [key, phoneKey]);
-    const approve = (key, recover = false) => db.query('SELECT public.approve_finance_browser($1, $2)', [key, recover]);
-    await signIn(browser);
-    const pairingCode = await code('phone');
-    await useSession(owner);
-    await assert.rejects(pair(pairingCode), /invalid or has expired/);
-    await useSession(phone);
-    assert.equal(await isActive(), false);
-    assert.equal(await activatePhone(phoneKey), false);
-    const recoveryCode = await pair(pairingCode);
-    assert.match(recoveryCode, /^[A-F0-9]{32}$/);
-    assert.equal(await activatePhone(phoneKey), true);
-    assert.equal(await isActive(), true);
-    assert.equal((await scalar("SELECT public.get_finance_scope('forms')")).version, 1);
-    await assert.rejects(pair(pairingCode), /invalid or has expired/);
-    await assert.rejects(db.query('SELECT * FROM app_security.finance_phone'), { code: '42501' });
-    const saved = await scalar("SELECT public.finance_phone_balance_preferences('cards', $1)", [[randomUUID()]]);
-    const browserCode = await code('browser');
-    await useSession(otherBrowser);
-    await assert.rejects(db.query('SELECT public.activate_current_single_device_session()'), { code: 'PT428' });
-    assert.equal(await isActive(), false);
-    await assert.rejects(db.query("SELECT public.get_finance_scope('forms')"), { code: '28000' });
-    assert.equal(await activatePhone('cd'.repeat(32)), false);
-    await assert.rejects(approve('123456789ABC'), /invalid or has expired/);
+
     await useSession(browser);
     assert.equal(await isActive(), true);
+    await useSession(phone);
+    assert.equal(await isActive(), true);
+    assert.equal(await scalar("SELECT public.activate_finance_phone('legacy device key')"), true);
+    assert.equal((await scalar("SELECT public.get_finance_scope('forms')")).version, 1);
+    await assert.rejects(db.query("SELECT public.create_finance_access_code('phone')"), { code: '42501' });
+    await assert.rejects(db.query("SELECT public.pair_finance_phone('example', 'example')"), { code: '42501' });
+    await assert.rejects(db.query("SELECT public.approve_finance_browser('example', false)"), { code: '42501' });
+    await assert.rejects(db.query('SELECT * FROM app_security.finance_revoked_sessions'), { code: '42501' });
+    const remembered = [randomUUID()];
+    const legacy = await scalar("SELECT public.finance_phone_balance_preferences('cards', $1)", [remembered]);
+    assert.deepEqual(legacy, { layout: 'cards', accounts: remembered, selected_accounts: remembered, filter_enabled: true });
+    const saved = await scalar("SELECT public.finance_phone_balance_preferences('cards', $1, false)", [remembered]);
+    assert.deepEqual(saved, { layout: 'cards', accounts: null, selected_accounts: remembered, filter_enabled: false });
     await useSession(otherBrowser);
-    await approve(browserCode);
     assert.equal(await isActive(), true);
     assert.deepEqual(await scalar('SELECT public.finance_phone_balance_preferences()'), saved);
-    await useSession(thirdBrowser);
-    await assert.rejects(approve(browserCode), /invalid or has expired/);
-    await useSession(browser);
+    assert.deepEqual(await scalar("SELECT public.finance_phone_balance_preferences('cards', $1, true)", [remembered]), legacy);
+    await db.query("SELECT public.record_auth_activity('signed_in')");
+    await assert.rejects(db.query('SELECT public.admin_terminate_user_session($1)', [owner.userId]), { code: '42501' });
+    await useSession({ ...owner, sessionId: browser.sessionId });
     assert.equal(await isActive(), false);
-    await useSession(phone);
+    await useSession(expired);
+    assert.equal(await isActive(), false);
+
+    await useSession(browser);
     assert.equal(await isActive(), true);
-    const unusedCode = await code('browser');
     await db.query('SELECT public.end_current_single_device_session()');
     assert.equal(await isActive(), false);
-    assert.equal(await activatePhone(phoneKey), false);
-    await useSession(thirdBrowser);
-    await assert.rejects(approve(unusedCode), /invalid or has expired/);
-    await approve(recoveryCode, true);
-    assert.equal(await isActive(), true);
-    await assert.rejects(approve(recoveryCode, true), /invalid/);
+    await assert.rejects(db.query("SELECT public.get_finance_scope('forms')"), { code: '28000' });
     await useSession(phone);
-    assert.equal(await activatePhone(phoneKey), false);
+    assert.equal(await isActive(), true);
+    await useSession(otherBrowser);
+    assert.equal(await isActive(), true);
+
+    await db.exec('RESET ROLE');
+    await db.query(`INSERT INTO public.platform_administrators (user_id, approved_at) VALUES ($1, now())
+      ON CONFLICT (user_id) DO UPDATE SET approved_at = excluded.approved_at`, [replacement.userId]);
+    await useSession(replacement);
+    assert.ok(await scalar('SELECT last_login_at FROM public.list_platform_user_counts() WHERE user_id = $1', [browser.userId]));
+    await db.exec('RESET ROLE');
+    await db.query('SELECT public.admin_terminate_user_session($1)', [browser.userId]);
+    await useSession(phone);
+    assert.equal(await isActive(), false);
     await useSession(otherBrowser);
     assert.equal(await isActive(), false);
-    await useSession(owner);
   });
 
   await t.test('finance reports keep 100,000 transactions on the database and protect each workspace', async (reportTest) => {
+    await useSession(owner);
     await db.exec('SELECT public.open_finance_workspace()');
     const account = await scalar(`INSERT INTO public.accounts (user_id, name, opening_balance, opening_balance_date)
       VALUES (auth.uid(), 'Test bank', 100, '2026-01-01') RETURNING id`);

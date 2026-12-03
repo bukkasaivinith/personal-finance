@@ -379,14 +379,13 @@ test('the installed phone app opens entry first, saves a transaction, and restor
   const { page, rpcPaths } = await newPage(browser, [], undefined, undefined, finance);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript(() => { Object.defineProperty(navigator, 'standalone', { value: true }); });
-  let paired = false;
   let posted;
   let updated = 0;
   let balanceReads = 0;
   const insertIds = [];
-  let preferences = { layout: 'list', accounts: null };
+  let preferences = { layout: 'list', accounts: null, selected_accounts: null, filter_enabled: false };
   await page.route((url) => url.origin === api && (
-    /\/rpc\/(activate_finance_phone|pair_finance_phone|get_finance_scope|get_finance_rows|finance_phone_balance_preferences)$/.test(url.pathname)
+    /\/rpc\/(get_finance_scope|get_finance_rows|finance_phone_balance_preferences)$/.test(url.pathname)
     || url.pathname === '/rest/v1/transactions'
   ), (route) => {
     const request = route.request();
@@ -399,22 +398,16 @@ test('the installed phone app opens entry first, saves a transaction, and restor
     if (method !== 'POST' && method !== 'PATCH') return route.fallback();
     const input = request.postDataJSON();
     const name = url.pathname.split('/').at(-1);
-    if (name === 'activate_finance_phone') {
-      assert.match(input.p_device_key, /^[a-f0-9]{64}$/);
-      return json(paired);
-    }
-    if (name === 'pair_finance_phone') {
-      assert.equal(input.p_code, '123456789ABC');
-      paired = true;
-      return json('AA'.repeat(16));
-    }
     if (name === 'get_finance_scope') {
       assert.equal(input.p_scope, 'ledger');
       balanceReads += 1;
       return json({ version: 1, accounts: { [bank]: { balance: 1200, usage: 0 }, [cash]: { balance: 70, usage: 1 } } });
     }
     if (name === 'finance_phone_balance_preferences') {
-      if (input.p_layout) preferences = { layout: input.p_layout, accounts: input.p_accounts };
+      if (input.p_layout) preferences = {
+        layout: input.p_layout, accounts: input.p_filter_enabled ? input.p_accounts : null,
+        selected_accounts: input.p_accounts, filter_enabled: input.p_filter_enabled,
+      };
       return json(preferences);
     }
     if (name === 'get_finance_rows') {
@@ -441,24 +434,20 @@ test('the installed phone app opens entry first, saves a transaction, and restor
   };
   await page.goto(origin + '/mobile');
   await enterPassword();
-  await waitForHeading(page, 'Pair this phone');
-  await page.getByLabel('Access code').fill('123456789ABC');
-  await page.getByRole('button', { name: 'Confirm code' }).click();
-  await page.getByRole('button', { name: 'Continue to Personal Finance' }).click();
   await waitForHeading(page, 'New Transaction');
+  assert.equal(await page.getByRole('button', { name: 'Access codes' }).count(), 0);
   assert.equal(balanceReads, 0);
   assert.deepEqual(await page.getByRole('navigation', { name: 'Phone app' }).getByRole('button').allTextContents(),
     ['Personal Finance', 'Investments', 'Habits', 'Athlete Hub']);
   assert.equal(await page.getByRole('button', { name: 'Expense', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('button', { name: 'View balances' }).click();
   await page.getByText('₹1,270', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Cards', exact: true }).click();
+  await page.getByRole('button', { name: 'Grid', exact: true }).click();
   await page.locator('.phone-balance-items.cards').waitFor();
-  await page.getByRole('button', { name: 'Selected', exact: true }).click();
-  await page.getByText('Choose accounts', { exact: true }).click();
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Bank', exact: true }).uncheck();
   await page.waitForFunction(() => !document.querySelector('.phone-balance-controls')?.disabled);
-  assert.deepEqual(preferences, { layout: 'cards', accounts: [cash] });
+  assert.deepEqual(preferences, { layout: 'cards', accounts: [cash], selected_accounts: [cash], filter_enabled: true });
   await page.getByRole('button', { name: 'Hide balances' }).click();
   assert.equal(await page.getByText('₹70', { exact: true }).count(), 0);
   await page.getByRole('button', { name: /Cash Account/ }).click();
@@ -497,7 +486,102 @@ test('the installed phone app opens entry first, saves a transaction, and restor
   await page.getByRole('button', { name: 'View balances' }).click();
   await page.locator('.phone-balance-items.cards').waitFor();
   assert.equal(await page.locator('.phone-balance-items button').count(), 1);
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByText('₹1,270', { exact: true }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('.phone-balance-controls')?.disabled);
+  assert.deepEqual(preferences, { layout: 'cards', accounts: null, selected_accounts: [cash], filter_enabled: false });
+  await page.reload();
+  await page.getByText('₹1,270', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.locator('.phone-total').getByText('₹70', { exact: true }).waitFor();
+  assert.equal(await page.locator('.phone-balance-items button').count(), 1);
   assert.ok(!rpcPaths.some(([name]) => name === 'get_finance_transaction_page'));
+  assert.ok(!rpcPaths.some(([name]) => /(?:pair_finance|activate_finance_phone|approve_finance_browser)/.test(name)));
+
+  const { page: website } = await newPage(browser);
+  await website.goto(origin);
+  await signIn(website);
+  await waitForHeading(website, 'Dashboard');
+  await page.goto(origin + '/mobile');
+  await waitForHeading(page, 'New Transaction');
+  const webContext = website.context();
+  await website.close();
+  const reopened = await webContext.newPage();
+  await reopened.goto(origin);
+  await waitForHeading(reopened, 'Welcome back');
+});
+
+test('Settings verifies the current password and preserves the website session', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page } = await newPage(browser);
+  await page.goto(origin + '/settings');
+  await signIn(page);
+  const form = page.getByRole('region', { name: 'Change password' });
+  await form.waitFor();
+  let attemptedChecks = 0;
+  let writes = 0;
+  let signedOutChecks = 0;
+  const verificationSession = {
+    ...model,
+    access_token: b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64({
+      sub: user.id, session_id: 'b0000000-0000-4000-8000-000000000002', role: 'authenticated', exp: expires,
+    }) + '.fixture',
+    refresh_token: 'verification-fixture-refresh',
+  };
+  const current = 'fixture-correct-current';
+  const next = 'fixture-different-password';
+  await page.route((url) => url.origin === api && /\/auth\/v1\/(token|user|logout)$/.test(url.pathname), (route) => {
+    const req = route.request();
+    const method = req.method();
+    const url = new URL(req.url());
+    if (method === 'OPTIONS') return route.fallback();
+    const json = (value, status = 200) => route.fulfill({ json: value, status, headers: { 'access-control-allow-origin': '*' } });
+    if (url.pathname.endsWith('/token') && method === 'POST') {
+      attemptedChecks += 1;
+      assert.equal(req.postDataJSON().email, user.email);
+      return req.postDataJSON().password === current ? json(verificationSession)
+        : json({ error_code: 'invalid_credentials', message: 'Fixture invalid credentials' }, 400);
+    }
+    if (url.pathname.endsWith('/user') && method === 'PUT') {
+      writes += 1;
+      assert.equal(req.headers().authorization, 'Bearer ' + model.access_token);
+      const { password, current_password } = req.postDataJSON();
+      assert.deepEqual({ password, current_password }, { password: next, current_password: current });
+      return json(user);
+    }
+    if (url.pathname.endsWith('/logout') && method === 'POST') {
+      signedOutChecks += 1;
+      assert.equal(url.searchParams.get('scope'), 'local');
+      assert.equal(req.headers().authorization, 'Bearer ' + verificationSession.access_token);
+      return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+    }
+    return route.fallback();
+  });
+
+  const currentField = form.getByLabel('Current password', { exact: true });
+  const newField = form.getByLabel('New password', { exact: true });
+  const confirmation = form.getByLabel('Confirm new password', { exact: true });
+  const submit = form.getByRole('button', { name: 'Update password' });
+  await currentField.fill('fixture-wrong-password');
+  await newField.fill(next);
+  await confirmation.fill('different-confirmation');
+  await submit.click();
+  await form.getByText('Your new passwords do not match.').waitFor();
+  assert.equal(attemptedChecks, 0);
+
+  await confirmation.fill(next);
+  await submit.click();
+  await form.getByText('Your current password is incorrect.').waitFor();
+  assert.equal(writes, 0);
+
+  await currentField.fill(current);
+  await submit.click();
+  await form.getByText('Password changed.').waitFor();
+  assert.equal(writes, 1);
+  assert.equal(signedOutChecks, 1);
+  assert.equal(await newField.inputValue(), '');
+  await page.reload();
+  await form.waitFor();
 });
 
 test('large ledgers load summaries and one page of rows through the browser', { timeout: 120000 }, async (t) => {

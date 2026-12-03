@@ -84,17 +84,29 @@
 .phone-total span, .phone-total strong { display: block; }
 .phone-total span { font-size: 13px; }
 .phone-total strong { margin-top: 3px; font: 500 30px 'Playfair Display', Georgia, serif; font-variant-numeric: lining-nums tabular-nums; }
+.phone-balance-toolbar { display: flex; gap: 9px; align-items: center; }
+.phone-layout-switch { flex: 1; min-width: 0; border-radius: 999px; }
+.phone-layout-switch button { border-radius: 999px; }
+.phone-layout-switch button[aria-pressed="true"] {
+  color: var(--green);
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgba(36, 76, 59, .13);
+}
+.phone-balance-filter { flex-shrink: 0; border-radius: 999px; color: var(--green); }
+.phone-balance-filter[aria-pressed="true"] { color: white; background: var(--green); border-color: var(--green); }
 .phone-account-filter { border: 1px solid var(--line); border-radius: 10px; padding-inline: 12px; background: var(--panel); }
 .phone-account-filter label { display: flex; min-height: 42px; align-items: center; gap: 9px; font-size: 13px; }
 .phone-account-filter input { accent-color: var(--green); }
 .phone-balance-items { display: grid; gap: 8px; margin-top: 14px; }
-.phone-balance-items.cards {
-  display: flex;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  padding-bottom: 8px;
+.phone-balance-items.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.phone-balance-items.cards .phone-balance-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: space-between;
+  min-height: 98px;
 }
-.phone-balance-items.cards .phone-balance-item { flex: 0 0 min(76%, 285px); min-height: 114px; scroll-snap-align: start; }
+.phone-balance-items.cards .phone-balance-item > span { grid-column: 1 / -1; }
+.phone-balance-items.cards .phone-balance-item strong { overflow-wrap: anywhere; }
 .phone-balance-item {
   display: flex;
   align-items: center;
