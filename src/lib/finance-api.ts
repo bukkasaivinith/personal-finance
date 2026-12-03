@@ -358,6 +358,7 @@ export async function loadFinanceData(workspaceOwnerId: string, scope: FinanceSc
   const accounts: Account[] = accountRows.map((row) => ({
     ipoCustody: custodyByAccount.get(row.id),
     postedBalance: report?.accounts?.[row.id]?.balance,
+    ipoCommitted: report?.accounts?.[row.id]?.ipo_committed,
     transactionCount: report?.accounts?.[row.id]?.usage,
     id: row.id,
     name: row.name,

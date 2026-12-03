@@ -63,7 +63,7 @@ export function reportTransaction(row: ReportRow): FinanceReportEntry {
 
 export type FinanceScopeSummary = {
   version: 1;
-  accounts?: Record<string, { balance: number; usage: number }>;
+  accounts?: Record<string, { balance: number; usage: number; ipo_committed?: number }>;
   dashboard?: {
     income: number;
     expense: number;

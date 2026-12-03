@@ -80,7 +80,7 @@ function IpoApplicationDetails({ title, applications, deleting, onBack, onEdit, 
   );
 }
 
-export function IpoPortfolio({ accounts, ownerName, navigation, section, adding, onClose, onBack, onManageDemats, onNotify }: {
+export function IpoPortfolio({ accounts, ownerName, navigation, section, adding, onClose, onBack, onManageDemats, onBalanceChanged, onNotify }: {
   accounts: Account[];
   ownerName: string;
   navigation: ReactNode;
@@ -89,6 +89,7 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
   onClose: () => void;
   onBack: () => void;
   onManageDemats: () => void;
+  onBalanceChanged: () => void;
   onNotify: (message: string) => void;
 }) {
   const [data, setData] = useState<IpoPortfolioData>();
@@ -118,6 +119,7 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
   }
 
   const saved = (applicationCount: number) => {
+    onBalanceChanged();
     closeForm();
     if (editing) {
       setDetails(undefined);
@@ -134,6 +136,7 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
     setActionError('');
     try {
       await removeIpoApplication(application.id);
+      onBalanceChanged();
       await refresh();
       onNotify('IPO application deleted.');
     } catch (caught) {
@@ -241,6 +244,7 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
       ) : null}
       {recordingResult && section === 'portfolio' ? (
         <IpoResultForm key={recordingResult.id} application={recordingResult} onClose={() => setRecordingResult(undefined)} onSaved={(result) => {
+          onBalanceChanged();
           setData((current) => current && ({ ...current, applications: current.applications.map((application) => application.id === recordingResult.id
             ? { ...application, ...result }
             : application) }));

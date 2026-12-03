@@ -7,7 +7,7 @@ import { Select } from '@/components/select';
 import { signOut } from '@/lib/auth-api';
 import { insertTransaction, updateTransaction } from '@/lib/finance-api';
 import { loadFinancePage, useFinanceReport } from '@/lib/finance-reports';
-import { categoriesFor, currentTimeKey, formatDate, formatMoney, isUsable, parseAmount, signedBalance, todayKey, type Transaction, type TransactionKind } from '@/lib/finance';
+import { availableBalance, categoriesFor, currentTimeKey, formatDate, formatMoney, isUsable, parseAmount, todayKey, type Transaction, type TransactionKind } from '@/lib/finance';
 import { useFinanceData } from '@/lib/use-finance-data';
 import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
 import { isFinancePhoneApp } from '@/lib/phone-runtime';
@@ -51,7 +51,7 @@ function BalanceScreen({ owner, onAccount }: { owner: string; onAccount: (id: st
   const savings = useFinanceReport(balancesRequest);
   const preferences = useFinanceReport(loadBalancePreferences);
   const allAccounts = (finance.data?.accounts ?? []).filter(isUsable).map((account) => ({
-    id: account.id, name: account.name, amount: signedBalance(account, finance.data?.transactions ?? []),
+    id: account.id, name: account.name, amount: availableBalance(account, finance.data?.transactions ?? []),
     kind: account.isLiability ? 'Credit account' : 'Account', entry: true,
   })).concat((savings.data ?? []).map((saving) => ({
     id: saving.id, name: saving.name, amount: saving.balance, kind: 'Savings', entry: false,

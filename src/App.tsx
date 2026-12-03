@@ -15,7 +15,6 @@ import { hasWorkspaceTransactions, insertTransaction, loadFinanceData, processDu
 import { downloadReport } from '@/lib/report-export';
 import {
   isUsable,
-  accountBalanceAsOf,
   monthlyFlows,
   netPosition,
   recentMonthKeys,
@@ -105,6 +104,7 @@ export default function App() {
 
   const usableAccounts = useMemo(() => accounts.filter(isUsable), [accounts]);
   const usableCategories = useMemo(() => categories.filter(isUsable), [categories]);
+  const position = useMemo(() => netPosition(accounts, transactions), [accounts, transactions]);
   const dashboard = data.report?.dashboard;
   const spendingCategories = useMemo(() => dashboard
     ? dashboard.categories.map(({ name, total }) => ({
@@ -117,18 +117,17 @@ export default function App() {
     return {
       income,
       expense,
-      accountBalance: accountBalanceAsOf(accounts, transactions),
+      accountBalance: position.assets,
       savingsBalance: data.savingsSummary?.balance ?? 0,
       savingsAccountCount: data.savingsSummary?.accountCount ?? 0,
     };
-  }, [activeView, dashboard, transactions, accounts, data.savingsSummary]);
+  }, [activeView, dashboard, transactions, position.assets, data.savingsSummary]);
   const flows = useMemo(() => dashboard
     ? [...monthOptions].reverse().map((month) => {
       const flow = dashboard.flows.find((entry) => entry.month.slice(0, 7) === month);
       return { month, income: flow?.income ?? 0, expense: flow?.expense ?? 0 };
     })
     : monthlyFlows(transactions, [...monthOptions].reverse()), [dashboard, transactions]);
-  const position = useMemo(() => netPosition(accounts, transactions), [accounts, transactions]);
   const sorted = useMemo(() => sortByDate(transactions), [transactions]);
   const visibleTransactions = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -384,6 +383,7 @@ export default function App() {
             onClose={closeModal}
             onBack={() => navigate('ipo-portfolio')}
             onManageDemats={() => navigate('ipo-demats')}
+            onBalanceChanged={invalidate}
             onNotify={showToast}
           />
         );

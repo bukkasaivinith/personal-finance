@@ -401,7 +401,7 @@ test('the installed phone app opens entry first, saves a transaction, and restor
     if (name === 'get_finance_scope') {
       assert.equal(input.p_scope, 'ledger');
       balanceReads += 1;
-      return json({ version: 1, accounts: { [bank]: { balance: 1200, usage: 0 }, [cash]: { balance: 70, usage: 1 } } });
+      return json({ version: 1, accounts: { [bank]: { balance: 1200, usage: 0, ipo_committed: 200 }, [cash]: { balance: 70, usage: 1 } } });
     }
     if (name === 'finance_phone_balance_preferences') {
       if (input.p_layout) preferences = {
@@ -441,7 +441,7 @@ test('the installed phone app opens entry first, saves a transaction, and restor
     ['Personal Finance', 'Investments', 'Habits', 'Athlete Hub']);
   assert.equal(await page.getByRole('button', { name: 'Expense', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('button', { name: 'View balances' }).click();
-  await page.getByText('₹1,270', { exact: true }).waitFor();
+  await page.getByText('₹1,070', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Grid', exact: true }).click();
   await page.locator('.phone-balance-items.cards').waitFor();
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
@@ -487,11 +487,11 @@ test('the installed phone app opens entry first, saves a transaction, and restor
   await page.locator('.phone-balance-items.cards').waitFor();
   assert.equal(await page.locator('.phone-balance-items button').count(), 1);
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByText('₹1,270', { exact: true }).waitFor();
+  await page.getByText('₹1,070', { exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('.phone-balance-controls')?.disabled);
   assert.deepEqual(preferences, { layout: 'cards', accounts: null, selected_accounts: [cash], filter_enabled: false });
   await page.reload();
-  await page.getByText('₹1,270', { exact: true }).waitFor();
+  await page.getByText('₹1,070', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.locator('.phone-total').getByText('₹70', { exact: true }).waitFor();
   assert.equal(await page.locator('.phone-balance-items button').count(), 1);
@@ -1595,6 +1595,28 @@ test('a password recovery link only resets its account with another signed-in ta
   await waitForHeading(recoveryTab, 'Welcome back');
   await page.getByText(transaction.name, { exact: true }).first().waitFor({ timeout: 5000 });
   assert.equal(await page.getByRole('heading', { name: 'Choose a new password' }).count(), 0);
+});
+
+test('Accounts shows available funds after deducting the IPO commitment from its funding account', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const accounts = [{ id: 'bank', name: 'Bank', opening_balance: 1000 }, { id: 'wallet', name: 'Wallet', opening_balance: 100 }]
+    .map((account) => ({ ...account, opening_balance_date: '2026-01-01', is_liability: false, is_active: true, deleted_at: null }));
+  const { page } = await newPage(browser, [], undefined, undefined, { accounts, types: [], categories: [], links: [], recurring: [] });
+  await page.route(api + '/rest/v1/rpc/get_finance_scope', (route) => {
+    if (route.request().method() !== 'POST' || route.request().postDataJSON().p_scope !== 'ledger') return route.fallback();
+    return route.fulfill({ json: { version: 1, accounts: {
+      bank: { balance: 1400, usage: 3, ipo_committed: 200 }, wallet: { balance: 100, usage: 0 },
+    } }, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto(origin + '/accounts');
+  await signIn(page);
+  const bank = page.locator('.account-row').filter({ hasText: 'Bank' });
+  await bank.getByText('₹1,200', { exact: true }).waitFor();
+  await bank.getByText('₹200 committed to IPOs', { exact: true }).waitFor();
+  await page.locator('.account-row').filter({ hasText: 'Wallet' }).getByText('₹100', { exact: true }).waitFor();
+  await page.locator('.metric-card').filter({ hasText: 'Total assets' }).getByText('₹1,300', { exact: true }).waitFor();
+  await page.reload();
+  await bank.getByText('₹1,200', { exact: true }).waitFor();
 });
 
 test('savings movements adjust selected accounts and appear in Analytics and Dashboard', { timeout: 120000 }, async (t) => {

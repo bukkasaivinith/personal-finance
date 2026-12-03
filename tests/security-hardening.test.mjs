@@ -170,6 +170,72 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.equal(await isActive(), false);
   });
 
+  await t.test('available account balances track savings, posted expenses and IPO commitments', async () => {
+    await db.exec('RESET ROLE');
+    const investor = await addUser('ipo-balance@example.test');
+    await signIn(investor);
+    await db.exec('SELECT public.open_finance_workspace()');
+    const addAccount = (name, openingBalance) => scalar(`INSERT INTO public.accounts (user_id, name, opening_balance, opening_balance_date)
+      VALUES (auth.uid(), $1, $2, CURRENT_DATE) RETURNING id`, [name, openingBalance]);
+    const bank = await addAccount('IPO funding bank', 1000);
+    const otherBank = await addAccount('Other bank', 150);
+    const accounts = async (scope = 'ledger') =>
+      (await scalar("SELECT public.get_finance_scope($1, date_trunc('month', CURRENT_DATE)::date)", [scope])).accounts;
+    const savings = await scalar(`INSERT INTO public.savings_entries (name, amount, saved_on, storage_type)
+      VALUES ('Investment savings', 650, CURRENT_DATE, 'other') RETURNING id`);
+    await scalar("SELECT public.record_savings_movement($1, $2, 'withdrawal', 500, '', $3)", [savings, randomUUID(), bank]);
+    assert.deepEqual((await accounts())[bank], { balance: 1500, usage: 0 });
+
+    const expense = await scalar("SELECT id FROM public.transaction_types WHERE kind = 'expense' AND is_standard");
+    const category = await scalar("SELECT public.create_finance_category('Groceries', NULL, NULL, ARRAY[$1::uuid])", [expense]);
+    await db.query(`INSERT INTO public.transactions (user_id, name, transaction_type_id, category_id, amount, transaction_date, account_id)
+      VALUES (auth.uid(), 'Groceries', $1, $2, 20, CURRENT_DATE, $3)`, [expense, category, bank]);
+    await db.query(`INSERT INTO public.recurring_entries (user_id, name, transaction_type_id, category_id, amount, account_id, frequency, next_date, end_date)
+      VALUES (auth.uid(), 'Weekly groceries', $1, $2, 30, $3, 'weekly', CURRENT_DATE, CURRENT_DATE)`, [expense, category, bank]);
+    await db.exec('SELECT public.process_due_recurring_entries(); SELECT public.process_due_recurring_entries()');
+    const investmentType = await scalar("SELECT public.create_investment_type('Fund')");
+    await scalar("SELECT public.record_investment('Index fund', $1, '', $2, 50, CURRENT_DATE)", [investmentType, bank]);
+    assert.deepEqual((await accounts())[bank], { balance: 1400, usage: 3 });
+
+    const demat = await scalar("SELECT public.save_ipo_demat_account('Investor', 'Personal', 'self', 'Broker')");
+    const draft = { company_name: 'Sample IPO', classification: 'Mainboard', application_date: day,
+      issue_price: '100', lot_size: '2', account_id: bank };
+    const request = randomUUID();
+    const save = (details = draft, key = request) => scalar('SELECT public.save_ipo_portfolio_applications($1, $2, $3, 1)',
+      [key, details, JSON.stringify([{ demat_id: demat, lots: 1 }])]);
+    const [ipo] = await save();
+    assert.deepEqual(await save(), [ipo]);
+    assert.deepEqual((await accounts())[bank], { balance: 1400, usage: 3, ipo_committed: 200 });
+    assert.deepEqual(await accounts('dashboard'), await accounts());
+    assert.deepEqual((await accounts())[otherBank], { balance: 150, usage: 0 });
+
+    await scalar('SELECT public.update_ipo_portfolio_application($1, $2, $3)',
+      [ipo, randomUUID(), { ...draft, demat_id: demat, lots: 2, account_id: otherBank }]);
+    assert.deepEqual((await accounts())[bank], { balance: 1400, usage: 3 });
+    assert.deepEqual((await accounts())[otherBank], { balance: 150, usage: 0, ipo_committed: 400 });
+    await scalar('SELECT public.save_ipo_portfolio_result($1, NULL, NULL, true)', [ipo]);
+    assert.deepEqual((await accounts())[otherBank], { balance: 150, usage: 0 });
+    await scalar('SELECT public.save_ipo_portfolio_result($1, NULL, NULL, false)', [ipo]);
+    assert.deepEqual((await accounts())[otherBank], { balance: 150, usage: 0, ipo_committed: 400 });
+
+    await signIn(replacement);
+    assert.deepEqual(await accounts(), {});
+    await assert.rejects(db.query('SELECT * FROM app_security.finance_ipo_commitments'), { code: '42501' });
+    await signIn(investor);
+    await scalar('SELECT public.archive_ipo_portfolio_application($1)', [ipo]);
+    assert.deepEqual((await accounts())[otherBank], { balance: 150, usage: 0 });
+
+    const [booked] = await save({ ...draft, company_name: 'Booked IPO' }, randomUUID());
+    assert.deepEqual((await accounts())[bank], { balance: 1400, usage: 3, ipo_committed: 200 });
+    // The retired accounting flow can post an allotment, so its ledger entry
+    // must replace the application's commitment when present.
+    await db.exec('RESET ROLE');
+    await scalar("SELECT public.ipo_command($1, 'allot', $2)",
+      [randomUUID(), { application_id: booked, date: day, shares: 1, purchase_charges: 0, result: 'partial' }]);
+    await signIn(investor);
+    assert.deepEqual((await accounts())[bank], { balance: 1300, usage: 4 });
+  });
+
   await t.test('finance reports keep 100,000 transactions on the database and protect each workspace', async (reportTest) => {
     await useSession(owner);
     await db.exec('SELECT public.open_finance_workspace()');

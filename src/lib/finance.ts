@@ -23,6 +23,7 @@ export type CategoryOption = ItemStatus & {
 
 export type Account = ItemStatus & {
   ipoCustody?: string | null;
+  ipoCommitted?: number;
   postedBalance?: number;
   transactionCount?: number;
   savingsChange?: number;
@@ -332,7 +333,7 @@ export function netPosition(accounts: Account[], transactions: Transaction[]) {
   let owed = 0;
   for (const account of accounts) {
     if (account.ipoCustody) continue;
-    const signed = signedBalance(account, transactions);
+    const signed = availableBalance(account, transactions);
     if (account.isLiability) {
       owed -= signed;
     } else {
@@ -340,6 +341,10 @@ export function netPosition(accounts: Account[], transactions: Transaction[]) {
     }
   }
   return { assets, owed, net: assets - owed };
+}
+
+export function availableBalance(account: Account, transactions: Transaction[]): number {
+  return Math.round((signedBalance(account, transactions) - (account.ipoCommitted ?? 0)) * 100) / 100;
 }
 
 function daysElapsed(month: string): number {
