@@ -1,11 +1,12 @@
 import { Select } from '@/components/select';
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { BriefcaseBusiness, CalendarClock, ChartNoAxesCombined, CircleDollarSign, HandCoins, Pencil, Plus, Tag, Target, Trash2, TrendingUp, WalletCards } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
 import { RupeeInput } from '@/components/rupee-input';
 import { EmptyPanel, Metric, ModalShell } from '@/components/ui';
 import type { FinanceActions } from '@/lib/finance-actions';
+import { useFinanceReport } from '@/lib/finance-reports';
 import { formatDate, formatMoney, isUsable, parseAmount, todayKey, type Account, type Investment, type InvestmentDraft, type InvestmentType } from '@/lib/finance';
 import { loadIpoPortfolio } from '@/lib/ipo-portfolio-api';
 import { summarizeIpoPortfolio } from '@/lib/ipo-portfolio-summary';
@@ -13,6 +14,11 @@ import './investment-overview.css';
 
 const CREATE_INVESTMENT_TYPE = '__create_investment_type__';
 const MANAGE_INVESTMENT_TYPES = '__manage_investment_types__';
+
+async function loadIpoTotals(signal: AbortSignal) {
+  const portfolio = await loadIpoPortfolio(signal);
+  return summarizeIpoPortfolio(portfolio.applications, { from: '', to: '' });
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
@@ -212,24 +218,20 @@ export function InvestmentsView({ investments, investmentTypes, accounts, action
   const [customInsightStart, setCustomInsightStart] = useState(() => { const date = new Date(`${todayKey()}T12:00:00`); date.setDate(date.getDate() - 29); return date.toISOString().slice(0, 10); });
   const [customInsightEnd, setCustomInsightEnd] = useState(todayKey());
   const [busyId, setBusyId] = useState('');
-  const [ipoTotals, setIpoTotals] = useState<ReturnType<typeof summarizeIpoPortfolio>>();
-  const [ipoError, setIpoError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void loadIpoPortfolio().then((portfolio) => {
-      if (active) setIpoTotals(summarizeIpoPortfolio(portfolio.applications, { from: '', to: '' }));
-    }).catch(() => {
-      if (active) setIpoError(true);
-    });
-    return () => { active = false; };
-  }, []);
+  const [ipoRevision, setIpoRevision] = useState(0);
+  const { data: ipoTotals, error: ipoError } = useFinanceReport(loadIpoTotals, ipoRevision);
+  const ipoStatus = ipoError ? 'IPO totals unavailable' : 'Loading IPO totals…';
+  const partialTotals = ipoTotals ? null : `Regular investments only · ${ipoStatus}`;
   const active = investments.filter((investment) => investment.status === 'active');
   const activeCapital = active.reduce((sum, investment) => sum + investment.principalAmount, 0);
   const activeMarkedValue = active.reduce((sum, investment) => sum + (investment.currentEstimatedValue ?? investment.principalAmount), 0);
-  const realisedProfit = investments.filter((investment) => investment.status === 'settled').reduce((sum, investment) => sum + (investment.profitAmount ?? 0), 0) + active.reduce((sum, investment) => sum + investment.withdrawnProfit, 0);
+  const realisedProfitPaise = investments.reduce((sum, investment) => {
+    const profit = investment.status === 'settled' ? (investment.profitAmount ?? 0) : investment.withdrawnProfit;
+    return sum + Math.round(profit * 100);
+  }, 0);
   const regularPrincipalPaise = investments.reduce((sum, investment) => sum + Math.round(investment.principalAmount * 100), 0);
-  const grandTotalInvested = ipoTotals ? (regularPrincipalPaise + Math.round(ipoTotals.invested * 100)) / 100 : null;
-  const grandNetResult = ipoTotals ? (Math.round(realisedProfit * 100) + Math.round(ipoTotals.netResult * 100)) / 100 : null;
+  const grandTotalInvested = (regularPrincipalPaise + Math.round((ipoTotals?.invested ?? 0) * 100)) / 100;
+  const grandNetResult = (realisedProfitPaise + Math.round((ipoTotals?.netResult ?? 0) * 100)) / 100;
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const insightStart = useMemo(() => {
     const today = todayKey();
@@ -282,18 +284,20 @@ export function InvestmentsView({ investments, investmentTypes, accounts, action
     </div>
     <div className="investment-overview-metrics">
       <div className="investment-overview-row investment-overview-primary">
-        <Metric label="Grand total invested" value={grandTotalInvested === null ? '—' : formatMoney(grandTotalInvested)}
-          foot={ipoError ? 'IPO totals unavailable' : 'Investment principal and IPO allotment costs'} icon={<WalletCards size={16} />} />
-        <Metric label="Grand total net profit / loss" value={grandNetResult === null ? '—' : formatMoney(grandNetResult)}
-          foot="Realised results across investments and IPOs" icon={<TrendingUp size={16} />} />
+        <Metric label="Grand total invested" value={formatMoney(grandTotalInvested)}
+          foot={<>{partialTotals ?? 'Investment principal and IPO allotment costs'}
+            {ipoError ? <><br /><button type="button" className="text-button" onClick={() => setIpoRevision((current) => current + 1)}>Retry IPO totals</button></> : null}
+          </>} icon={<WalletCards size={16} />} />
+        <Metric label="Grand total net profit / loss" value={formatMoney(grandNetResult)}
+          foot={partialTotals ?? 'Realised results across investments and IPOs'} icon={<TrendingUp size={16} />} />
         <Metric label="Capital committed" value={formatMoney(activeCapital)} foot={`${active.length} active ${active.length === 1 ? 'investment' : 'investments'}`} icon={<BriefcaseBusiness size={16} />} />
         <Metric label="Current estimated value" value={formatMoney(activeMarkedValue)} foot="Private mark-to-market on active investments" icon={<ChartNoAxesCombined size={16} />} />
       </div>
       <div className="investment-overview-row">
-        <Metric label="Realised profit / loss" value={formatMoney(realisedProfit)} foot="Settlements and partial returns" icon={<TrendingUp size={16} />} />
+        <Metric label="Realised profit / loss" value={formatMoney(realisedProfitPaise / 100)} foot="Settlements and partial returns" icon={<TrendingUp size={16} />} />
         <Metric label="Total investments" value={String(investments.length)} foot="Active and settled history" icon={<CircleDollarSign size={16} />} />
-        <Metric label="IPO net profit / loss" value={ipoTotals ? formatMoney(ipoTotals.netResult) : '—'} foot="Total profit minus total losses" icon={<TrendingUp size={16} />} />
-        <Metric label="IPO amount applied" value={ipoTotals ? formatMoney(ipoTotals.applied) : '—'} foot="Combined application amounts" icon={<WalletCards size={16} />} />
+        <Metric label="IPO net profit / loss" value={ipoTotals ? formatMoney(ipoTotals.netResult) : '—'} foot={ipoTotals ? 'Total profit minus total losses' : ipoStatus} icon={<TrendingUp size={16} />} />
+        <Metric label="IPO amount applied" value={ipoTotals ? formatMoney(ipoTotals.applied) : '—'} foot={ipoTotals ? 'Combined application amounts' : ipoStatus} icon={<WalletCards size={16} />} />
       </div>
     </div>
     {investments.length ? <section className="surface-card investment-insight-card"><div className="card-title-row"><div><h3>Investment activity</h3><p>Capital committed and returns recorded in the selected period.</p></div><Select className="compact-select" value={insightRange} onChange={(event) => setInsightRange(event.target.value as 'week' | 'month' | 'year' | 'all' | 'custom')}><option value="week">Last 7 days</option><option value="month">This month</option><option value="year">This year</option><option value="all">All time</option><option value="custom">Custom range</option></Select></div>{insightRange === 'custom' ? <div className="investment-custom-range"><DatePicker label="From" value={customInsightStart} onChange={setCustomInsightStart} max={customInsightEnd} /><DatePicker label="To" value={customInsightEnd} onChange={setCustomInsightEnd} min={customInsightStart} /></div> : null}<div className="investment-insight-metrics"><div><WalletCards size={17} /><span>Capital invested<b>{formatMoney(investedInRange)}</b></span></div><div><HandCoins size={17} /><span>Settled / returned<b>{formatMoney(settledInRange)}</b></span></div><div><CalendarClock size={17} /><span>Active days<b>{active.length ? String(Math.round(active.reduce((sum, investment) => sum + Math.max(0, Math.ceil((new Date(`${todayKey()}T12:00:00`).getTime() - new Date(`${investment.investedOn}T12:00:00`).getTime()) / 86_400_000)), 0) / active.length)) : '0'}</b></span></div></div></section> : null}

@@ -1597,6 +1597,68 @@ test('a password recovery link only resets its account with another signed-in ta
   assert.equal(await page.getByRole('heading', { name: 'Choose a new password' }).count(), 0);
 });
 
+test('investment grand totals combine recorded amounts and recover when the IPO read fails', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page } = await newPage(browser);
+  const regular = {
+    id: 'active', name: 'Active investment', investment_type: 'Fund', investment_type_id: 'fund', status: 'active',
+    principal_amount: 1000.25, invested_on: '2026-11-01', accounting_mode: 'return_to_funding', funding_account_id: 'bank',
+    profit_amount: null, final_amount: null, current_estimated_value: 1500, target_amount: null, maturity_date: null,
+  };
+  const settled = { ...regular, id: 'settled', name: 'Settled investment', status: 'settled', principal_amount: 2000.10,
+    profit_amount: 100.25, final_amount: 2100.35, settled_on: '2026-11-03' };
+  const legacy = { ...settled, id: 'linked-ipo', name: 'Linked IPO', principal_amount: 700, profit_amount: -10.20 };
+  const withdrawals = [
+    { investment_id: 'active', amount_received: 1020.30, capital_return: 1000.25, profit_amount: 20.05 },
+    { investment_id: 'settled', amount_received: 2040.15, capital_return: 2000.10, profit_amount: 40.05 },
+  ];
+  const ipo = { company: 'Example IPO', application_date: '2026-11-01' };
+  const applications = [
+    { ...ipo, amount: 500.25, realized_profit_loss: 32.47 },
+    { ...ipo, amount: 1200, invested_amount: 700, realized_profit_loss: -10.20 },
+    { ...ipo, amount: 200.57, present_total_value: 0 },
+    { ...ipo, amount: 900 },
+    { ...ipo, amount: 1500, not_allotted: true },
+  ];
+  const tables = new Map([
+    ['investments', [regular, settled, legacy]],
+    ['investment_types', [{ id: 'fund', name: 'Fund' }]],
+    ['investment_withdrawals', withdrawals],
+  ]);
+  let ipoUnavailable = true;
+  await page.route((url) => url.origin === api && (tables.has(url.pathname.split('/').at(-1))
+    || /\/rpc\/(get_ipo_portfolio|ipo_finance_links)$/.test(url.pathname)), (route) => {
+    const request = route.request();
+    const name = new URL(request.url()).pathname.split('/').at(-1);
+    const headers = { 'access-control-allow-origin': '*' };
+    if (request.method() === 'GET' && tables.has(name)) {
+      const rows = tables.get(name);
+      return route.fulfill({ json: rows, headers: { ...headers, 'content-range': `0-${rows.length - 1}/${rows.length}`,
+        'access-control-expose-headers': 'content-range' } });
+    }
+    if (request.method() !== 'POST') return route.fallback();
+    if (name === 'ipo_finance_links') return route.fulfill({ json: { accounts: [], investments: [{ id: legacy.id }] }, headers });
+    if (ipoUnavailable) return route.fulfill({ status: 404, json: { code: 'PGRST202' }, headers });
+    return route.fulfill({ json: { applications, demat_accounts: [] }, headers });
+  });
+
+  await page.goto(origin + '/investments');
+  await signIn(page);
+  const capital = page.locator('.metric-card').filter({ hasText: 'Grand total invested' });
+  const result = page.locator('.metric-card').filter({ hasText: 'Grand total net profit / loss' });
+  await capital.getByText('₹3,000.35', { exact: true }).waitFor();
+  await result.getByText('₹120.3', { exact: true }).waitFor();
+  await result.getByText('Regular investments only · IPO totals unavailable').waitFor();
+
+  ipoUnavailable = false;
+  await capital.getByRole('button', { name: 'Retry IPO totals' }).click();
+  await capital.getByText('₹4,401.17', { exact: true }).waitFor();
+  await result.getByText('₹142.57', { exact: true }).waitFor();
+  await page.reload();
+  await capital.getByText('₹4,401.17', { exact: true }).waitFor();
+  await result.getByText('₹142.57', { exact: true }).waitFor();
+});
+
 test('IPO details lets you add another application to the same listing before allotment', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const finance = {

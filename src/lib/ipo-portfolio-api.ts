@@ -72,8 +72,9 @@ export function formatDematAccount(holder: string, demat: string, broker?: strin
   return [...labels.values()].join(' / ');
 }
 
-export async function loadIpoPortfolio(): Promise<IpoPortfolioData> {
-  const { data, error } = await supabase.rpc('get_ipo_portfolio');
+export async function loadIpoPortfolio(signal?: AbortSignal): Promise<IpoPortfolioData> {
+  const request = supabase.rpc('get_ipo_portfolio');
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
   if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not complete the IPO request. Please try again.');
   return data as IpoPortfolioData;
 }

@@ -39,9 +39,13 @@ export function summarizeIpoPortfolio(applications: IpoApplication[], { from, to
     group.applications.push(application);
     applicationCount++;
     appliedPaise += Math.round(application.amount * 100);
-    investedPaise += Math.round((application.invested_amount ?? 0) * 100);
-
-    const result = application.realized_profit_loss;
+    const result = application.not_allotted ? null : application.realized_profit_loss;
+    if (!application.not_allotted) {
+      // A manual result can confirm an investment without specifying the allotment cost.
+      const cost = application.invested_amount
+        ?? (result != null || application.present_total_value != null ? application.amount : 0);
+      investedPaise += Math.round(cost * 100);
+    }
     if (result != null) {
       const resultPaise = Math.round(result * 100);
       group.resultPaise = (group.resultPaise ?? 0) + resultPaise;
