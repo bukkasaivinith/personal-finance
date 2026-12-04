@@ -42,7 +42,7 @@ test('IPO accounting on the complete application migration history', async (t) =
   '20261202110000_finance_companion_sessions.sql', '20261203110000_simplify_finance_sign_in.sql',
   '20261203130000_include_ipo_commitments_in_account_balances.sql', '20261203150000_close_ipo_applications_at_allotment.sql',
   '20261203170000_current_month_finance_dashboard.sql', '20261204100000_ipo_friend_repayments.sql',
-  '20261204120000_report_outstanding_ipo_funds.sql'];
+  '20261204120000_report_outstanding_ipo_funds.sql', '20261204140000_calculate_ipo_results_from_present_value.sql'];
  for (const name of (await readdir(directory)).filter(n => n.endsWith('.sql') && !separateTests.includes(n)).sort()) {
   if ([ownerMigration, disableIpoMigration, portfolioMigration, dematLotsMigration, editDematMigration, manageApplicationsMigration,
    allotmentDateMigration, savingsMigration, ipoResultsMigration, savingsHistoryMigration, ipoPresentValueMigration, ipoNotAllottedMigration,

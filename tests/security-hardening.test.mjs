@@ -313,15 +313,20 @@ test('administrator approval and attachment rate limits are enforced by the data
     const receive = (id, account, amount) => scalar('SELECT public.record_ipo_friend_repayment($1, $2, $3)', [id, account, amount]);
     const read = async (id) => (await scalar('SELECT public.get_ipo_portfolio()')).applications.find((row) => row.id === id);
     const balances = async () => (await scalar("SELECT public.get_finance_scope('ledger')")).accounts;
-    const result = (id, pnl, notAllotted) => scalar('SELECT public.save_ipo_portfolio_result($1, $2, NULL, $3)', [id, pnl, notAllotted]);
+    const allot = (id, allotted, value) => scalar('SELECT public.save_ipo_allotment_result($1, $2, $3)', [id, allotted, value]);
 
     assert.equal((await read(ipo)).friend_repayment, null);
     assert.equal((await read(ipo)).friend_funds_outstanding, 200);
     assert.equal((await read(personal)).friend_funds_outstanding, null);
     await assert.rejects(receive(ipo, receiving, 200), /Record the result/);
-    await result(personal, null, true);
+    await assert.rejects(allot(personal, null, null), /Choose an IPO result/);
+    await assert.rejects(allot(personal, true, null), /Enter the present total value/);
+    await assert.rejects(allot(personal, true, -1), /Enter a present total value/);
+    await assert.rejects(allot(personal, false, 200), /cannot have a profit, loss or present value/);
+    assert.equal((await allot(personal, true, 0)).present_total_value, 0);
+    await allot(personal, false, null);
     await assert.rejects(receive(personal, receiving, 200), /Record the result/);
-    await result(ipo, null, true);
+    await allot(ipo, false, null);
     assert.deepEqual((await read(ipo)).friend_repayment, { expected_amount: 200, received_amount: null, received_on: null, account_name: null });
     assert.deepEqual((await balances())[funding], { balance: 1000, usage: 0, ipo_committed: 200 });
     await assert.rejects(receive(ipo, foreignBank, 200), /your own active bank/);
@@ -339,14 +344,17 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.equal(Number(await scalar("SELECT count(*) FROM public.transactions WHERE transaction_kind <> 'transfer'")), 0);
 
     const profitable = await save('Profitable friend IPO', friend);
-    await result(profitable, 25.50, false);
+    assert.deepEqual(await allot(profitable, true, 225.5), {
+      invested_amount: null, realized_profit_loss: null, present_total_value: 225.5, not_allotted: false,
+    });
     assert.equal((await read(profitable)).friend_repayment.expected_amount, 225.5);
+    assert.equal((await balances())[funding].balance, 800);
     await receive(profitable, funding, 225.5);
     assert.deepEqual((await balances())[funding], { balance: 825.5, usage: 3 });
     assert.equal(Number(await scalar("SELECT sum(amount) FROM public.transactions WHERE transaction_kind = 'income'")), 25.5);
 
     const loss = await save('Friend IPO loss', friend);
-    await result(loss, -40, false);
+    await allot(loss, true, 160);
     assert.equal((await read(loss)).friend_repayment.expected_amount, 160);
     await receive(loss, receiving, 160);
     assert.deepEqual((await balances())[funding], { balance: 625.5, usage: 4 });
@@ -356,6 +364,7 @@ test('administrator approval and attachment rate limits are enforced by the data
     await assert.rejects(db.query('SELECT * FROM app_security.ipo_friend_repayments'), { code: '42501' });
     await signIn(outsider);
     assert.equal(await read(ipo), undefined);
+    await assert.rejects(allot(ipo, true, 250), /unavailable|workspace owner/);
     await assert.rejects(receive(ipo, foreignBank, 200), /Record the result/);
   });
 

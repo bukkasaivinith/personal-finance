@@ -112,9 +112,9 @@ export async function removeIpoApplication(id: string): Promise<void> {
   if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not complete the IPO request. Please try again.');
 }
 
-export async function saveIpoApplicationResult(id: string, profitLoss: number | null, presentTotalValue: number | null, notAllotted: boolean): Promise<IpoApplicationResult> {
-  const { data, error } = await supabase.rpc('save_ipo_portfolio_result', {
-    p_application_id: id, p_profit_loss: profitLoss, p_present_total_value: presentTotalValue, p_not_allotted: notAllotted,
+export async function saveIpoApplicationResult(id: string, allotted: boolean, presentTotalValue: number | null): Promise<IpoApplicationResult> {
+  const { data, error } = await supabase.rpc('save_ipo_allotment_result', {
+    p_application_id: id, p_allotted: allotted, p_present_total_value: presentTotalValue,
   });
   if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not complete the IPO request. Please try again.');
   return data as IpoApplicationResult;

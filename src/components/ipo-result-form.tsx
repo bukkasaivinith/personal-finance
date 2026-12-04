@@ -5,8 +5,9 @@ import { RupeeInput } from '@/components/rupee-input';
 import { formatMoney } from '@/lib/finance';
 import { ipoLotPricePaise } from '@/lib/ipo-lot-allocations';
 import { formatDematAccount, saveIpoApplicationResult, type IpoApplication, type IpoApplicationResult } from '@/lib/ipo-portfolio-api';
+import { ipoProfitLossPaise } from '@/lib/ipo-portfolio-summary';
 
-type ResultKind = 'profit' | 'loss' | 'not_allotted' | '';
+type ResultKind = 'allotted' | 'not_allotted';
 const rupeeAmount = /^[0-9]{1,12}(\.[0-9]{0,2})?$/;
 
 export function IpoResultForm({ application, onClose, onSaved }: {
@@ -14,41 +15,29 @@ export function IpoResultForm({ application, onClose, onSaved }: {
   onClose: () => void;
   onSaved: (result: IpoApplicationResult) => void;
 }) {
-  const initial = application.realized_profit_loss;
-  const [kind, setKind] = useState<ResultKind>(() => {
-    if (application.not_allotted) return 'not_allotted';
-    if (!initial) return '';
-    return initial > 0 ? 'profit' : 'loss';
-  });
-  const [amount, setAmount] = useState(initial ? String(Math.abs(initial)) : '');
+  const [kind, setKind] = useState<ResultKind>(application.not_allotted ? 'not_allotted' : 'allotted');
   const [presentValue, setPresentValue] = useState(application.present_total_value == null ? '' : String(application.present_total_value));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef(false);
   const notAllotted = kind === 'not_allotted';
-  const needsAmount = kind === 'profit' || kind === 'loss';
+  const total = !notAllotted && rupeeAmount.test(presentValue) ? Number(presentValue) : null;
+  const cost = application.invested_amount ?? application.amount;
+  const resultPaise = total == null ? null : ipoProfitLossPaise({ ...application, not_allotted: false, present_total_value: total });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending.current) return;
-    if (!kind) { setError('Choose an IPO result.'); return; }
-    const text = amount.trim();
-    if (needsAmount && (!rupeeAmount.test(text) || Number(text) <= 0)) {
-      setError('Enter an amount greater than zero with up to two decimal places.');
-      return;
-    }
-    if (!notAllotted && presentValue && !rupeeAmount.test(presentValue)) {
+    if (!notAllotted && total == null) {
       setError('Enter a present total value of zero or more with up to two decimal places.');
       return;
     }
 
-    const result = needsAmount ? Number(text) * (kind === 'loss' ? -1 : 1) : null;
-    const total = !notAllotted && presentValue ? Number(presentValue) : null;
     pending.current = true;
     setSaving(true);
     setError('');
     try {
-      onSaved(await saveIpoApplicationResult(application.id, result, total, notAllotted));
+      onSaved(await saveIpoApplicationResult(application.id, !notAllotted, total));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save the IPO result.');
     } finally {
@@ -60,26 +49,25 @@ export function IpoResultForm({ application, onClose, onSaved }: {
   const close = () => { if (!pending.current) onClose(); };
   return (
     <ModalShell eyebrow="IPO portfolio" title="Record IPO result" labelId="ipo-result-title" onClose={close}>
-      <form className="modal-form" onSubmit={submit}>
+      <form className="modal-form" onSubmit={submit} noValidate>
         <p className="modal-description">{application.company} · {formatDematAccount(application.holder, application.demat, application.broker)}</p>
         <div className="form-grid">
-          <label className={needsAmount ? undefined : 'full-field'}>Result
+          <label className="full-field">Result
             <Select aria-label="Result" value={kind} onChange={(event) => { setKind(event.target.value as ResultKind); setError(''); }} disabled={saving}>
-              <option value="" disabled>Choose a result</option>
+              <option value="allotted">Allotted</option>
               <option value="not_allotted">Not allotted</option>
-              <option value="profit">Profit</option>
-              <option value="loss">Loss</option>
             </Select>
           </label>
-          {needsAmount ? <label>Net amount (₹)
-            <RupeeInput value={amount} onValueChange={setAmount} disabled={saving} />
-          </label> : null}
           {notAllotted ? <label className="full-field">Amount (₹ per lot)
             <input value={formatMoney(ipoLotPricePaise(application.issue_price, application.lot_size) / 100)} readOnly />
-          </label> : <label className="full-field">Present total value (₹, optional)
-            <RupeeInput value={presentValue} onValueChange={setPresentValue} disabled={saving} />
+          </label> : <label className="full-field">Present total value (₹)
+            <RupeeInput value={presentValue} onValueChange={(value) => { setPresentValue(value); setError(''); }} disabled={saving} required />
           </label>}
         </div>
+        {!notAllotted ? <div className="ipo-lot-summary" aria-live="polite">
+          <span>Investment cost <b>{formatMoney(cost)}</b></span>
+          {resultPaise != null ? <span>{resultPaise > 0 ? 'Profit' : resultPaise < 0 ? 'Loss' : 'Break even'} <b>{formatMoney(Math.abs(resultPaise) / 100)}</b></span> : null}
+        </div> : null}
         {error ? <p className="form-error" role="alert">{error}</p> : null}
         <div className="modal-actions">
           <button type="button" className="secondary-button" onClick={close} disabled={saving}>Cancel</button>

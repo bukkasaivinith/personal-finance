@@ -302,7 +302,7 @@ export function InvestmentsView({ investments, investmentTypes, accounts, action
       <div className="investment-overview-row">
         <Metric label="Realised profit / loss" value={formatMoney(realisedProfitPaise / 100)} foot="Settlements and partial returns" icon={<TrendingUp size={16} />} />
         <Metric label="Total investments" value={String(investments.length)} foot="Active and settled history" icon={<CircleDollarSign size={16} />} />
-        <Metric label="IPO net profit / loss" value={ipoTotals ? formatMoney(ipoTotals.netResult) : '—'} foot={ipoTotals ? 'Total profit minus total losses' : ipoStatus} icon={<TrendingUp size={16} />} />
+        <Metric label="IPO net profit / loss" value={ipoTotals ? formatMoney(ipoTotals.netResult) : '—'} foot={ipoTotals ? 'Recorded results and present values' : ipoStatus} icon={<TrendingUp size={16} />} />
         <Metric label="IPO amount applied" value={ipoTotals ? formatMoney(ipoTotals.applied) : '—'} foot={ipoTotals ? 'Combined application amounts' : ipoStatus} icon={<WalletCards size={16} />} />
       </div>
     </div>

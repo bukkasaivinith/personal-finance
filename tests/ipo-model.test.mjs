@@ -6,7 +6,7 @@ const { netPosition, signedBalance } = await import(`data:text/javascript;base64
 const allocationsCompiled = await build({ entryPoints: ['src/lib/ipo-lot-allocations.ts'], bundle: true, write: false, format: 'esm', platform: 'node' });
 const { groupIpoLots, ipoLotPricePaise } = await import(`data:text/javascript;base64,${Buffer.from(allocationsCompiled.outputFiles[0].text).toString('base64')}`);
 const summaryCompiled = await build({ entryPoints: ['src/lib/ipo-portfolio-summary.ts'], bundle: true, write: false, format: 'esm', platform: 'node', tsconfig: 'tsconfig.app.json' });
-const { defaultIpoCustomRange, ipoPortfolioRange, summarizeIpoPortfolio } = await import(`data:text/javascript;base64,${Buffer.from(summaryCompiled.outputFiles[0].text).toString('base64')}`);
+const { defaultIpoCustomRange, ipoPortfolioRange, ipoProfitLossPaise, summarizeIpoPortfolio } = await import(`data:text/javascript;base64,${Buffer.from(summaryCompiled.outputFiles[0].text).toString('base64')}`);
 const rupeeCompiled = await build({ entryPoints: ['src/lib/rupee-input.ts'], bundle: true, write: false, format: 'esm', platform: 'node' });
 const { formatRupeeInput, parseRupeeInput } = await import(`data:text/javascript;base64,${Buffer.from(rupeeCompiled.outputFiles[0].text).toString('base64')}`);
 
@@ -78,6 +78,23 @@ test('grand totals replace unpaid friend capital and recorded losses when the fi
  const noReturn = summarize({ ...base, friend_repayment: { received_amount: 0 } });
  assert.equal(noReturn.invested, 0);
  assert.equal(noReturn.realisedResult, -200);
+});
+
+test('IPO results compare the present value with the cost and keep cash repayments separate', () => {
+ const application = { company: 'Example IPO', application_date: '2026-12-04', amount: 14960, present_total_value: 15000 };
+ assert.equal(ipoProfitLossPaise({ ...application, realized_profit_loss: 15000 }), 4000);
+ assert.equal(ipoProfitLossPaise({ ...application, present_total_value: 14959.99 }), -1);
+ assert.equal(ipoProfitLossPaise({ ...application, present_total_value: 14960 }), 0);
+ assert.equal(ipoProfitLossPaise({ ...application, present_total_value: 0 }), -1496000);
+ assert.equal(ipoProfitLossPaise({ ...application, invested_amount: 7480, present_total_value: 7500 }), 2000);
+ assert.equal(ipoProfitLossPaise({ ...application, not_allotted: true }), null);
+ assert.equal(ipoProfitLossPaise({ ...application, present_total_value: null, realized_profit_loss: -40 }), -4000);
+ const summarize = (value) => summarizeIpoPortfolio([value], { from: '', to: '' });
+ assert.equal(summarize(application).netResult, 40);
+ assert.equal(summarize(application).realisedResult, 0);
+ const paid = summarize({ ...application, friend_repayment: { received_amount: 14920 } });
+ assert.equal(paid.netResult, 40);
+ assert.equal(paid.realisedResult, -40);
 });
 
 test('IPO custom dates reset to a rolling six calendar months including end-of-month dates', () => {

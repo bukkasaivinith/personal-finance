@@ -10,13 +10,13 @@ import { EmptyPanel, Metric } from '@/components/ui';
 import { formatDate, formatMoney, todayKey, type Account } from '@/lib/finance';
 import { ipoLotPricePaise } from '@/lib/ipo-lot-allocations';
 import { formatDematAccount, loadIpoPortfolio, removeIpoApplication, type IpoApplication, type IpoPortfolioData } from '@/lib/ipo-portfolio-api';
-import { defaultIpoCustomRange, ipoPortfolioRange, ipoTodayKey, summarizeIpoPortfolio, type IpoPortfolioPeriod } from '@/lib/ipo-portfolio-summary';
+import { defaultIpoCustomRange, ipoPortfolioRange, ipoProfitLossPaise, ipoTodayKey, summarizeIpoPortfolio, type IpoPortfolioPeriod } from '@/lib/ipo-portfolio-summary';
 import './ipo-portfolio.css';
 
 function ProfitLoss({ value }: { value: number }) {
   const tone = value > 0 ? 'positive' : value < 0 ? 'negative' : '';
   const label = value > 0 ? 'Profit' : value < 0 ? 'Loss' : 'Break even';
-  return <span className={`ipo-profit-loss ${tone}`}>{label} {formatMoney(value)}</span>;
+  return <span className={`ipo-profit-loss ${tone}`}>{label} {formatMoney(Math.abs(value))}</span>;
 }
 
 function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, onBack, onEdit, onDelete, onRecordResult, onReceive }: {
@@ -63,7 +63,8 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
           <tbody>
             {applications.map((application) => {
               const holder = formatDematAccount(application.holder, application.demat, application.broker);
-              const hasResult = application.not_allotted || application.realized_profit_loss != null || application.present_total_value != null;
+              const resultPaise = ipoProfitLossPaise(application);
+              const hasResult = application.not_allotted || resultPaise != null;
               return (
                 <tr key={application.id}>
                   <td><b>{application.company}</b></td>
@@ -76,7 +77,8 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
                     <strong>Not allotted</strong>
                     <div className="ipo-application-detail">{formatMoney(ipoLotPricePaise(application.issue_price, application.lot_size) / 100)} per lot</div>
                   </> : <>
-                    {application.realized_profit_loss != null ? <ProfitLoss value={application.realized_profit_loss} /> : null}
+                    {hasResult ? <strong>Allotted</strong> : null}
+                    {resultPaise != null ? <div className="ipo-application-detail"><ProfitLoss value={resultPaise / 100} /></div> : null}
                     {application.present_total_value != null ? <div className="ipo-application-detail">{formatMoney(application.present_total_value)} present value</div> : null}
                     {application.invested_amount != null ? <div className="ipo-application-detail">{formatMoney(application.invested_amount)} invested</div> : null}
                     {!hasResult && application.invested_amount == null ? '—' : null}
