@@ -143,7 +143,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (error || !sessionId) return <AuthShell><BrandlessError message={error || 'Your session is unavailable. Please sign in again.'} /></AuthShell>;
   if (!ready || !profile || profile.id !== session.user.id) return openingWorkspace;
   if (profileNeedsName(profile)) return <CompleteProfileForm email={profile.email} onComplete={(firstName, lastName) => setProfile((current) => current ? { ...current, firstName, lastName } : current)} />;
-  return <CurrentFinanceProfileContext.Provider key={sessionId} value={profile}>
+  return <CurrentFinanceProfileContext.Provider key={sessionId} value={{ ...profile, sessionId }}>
     {profile.isAdmin
       ? <Suspense fallback={openingWorkspace}><AdminWorkspace userId={profile.id} /></Suspense>
       : children}

@@ -20,7 +20,7 @@ test('the route map covers every page with a distinct exact URL', () => {
     'main-dashboard': '/dashboard',
     overview: '/', transactions: '/transactions', accounts: '/accounts', savings: '/savings',
     analytics: '/analytics', goals: '/goals', recurring: '/recurring', investments: '/investments',
-    'ipo-portfolio': '/investments/ipo', 'ipo-demats': '/investments/ipo/demats',
+    'ipo-portfolio': '/investments/ipo', 'ipo-demats': '/investments/ipo/demats', 'ipo-repayments': '/investments/ipo/repayments',
     habits: '/habits', 'habit-new': '/habits/new', 'habit-progress': '/habits/progress', 'habit-updates': '/habits/daily',
     athlete: '/athlete-hub', 'athlete-activity': '/athlete-hub/activities/:activityId', setup: '/setup', settings: '/settings',
   });

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Building2, ChevronRight, FileText, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
+import { ArrowLeft, Building2, ChevronRight, FileText, Hourglass, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
+import { Link } from 'react-router';
 import { AddIpoForm } from '@/components/add-ipo-form';
 import { DatePicker } from '@/components/date-picker';
 import { IpoDematAccounts } from '@/components/ipo-demat-accounts';
+import { IpoRepaymentReminder } from '@/components/ipo-pending-repayments';
 import { IpoRepaymentForm } from '@/components/ipo-repayment-form';
 import { IpoResultForm } from '@/components/ipo-result-form';
 import { Select } from '@/components/select';
 import { EmptyPanel, Metric } from '@/components/ui';
 import { formatDate, formatMoney, todayKey, type Account } from '@/lib/finance';
 import { ipoLotPricePaise } from '@/lib/ipo-lot-allocations';
+import { viewPaths } from '@/lib/navigation';
 import { formatDematAccount, loadIpoPortfolio, removeIpoApplication, type IpoApplication, type IpoPortfolioData } from '@/lib/ipo-portfolio-api';
 import { defaultIpoCustomRange, ipoPortfolioRange, ipoProfitLossPaise, ipoTodayKey, summarizeIpoPortfolio, type IpoPortfolioPeriod } from '@/lib/ipo-portfolio-summary';
 import './ipo-portfolio.css';
@@ -132,9 +135,10 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
   );
 }
 
-export function IpoPortfolio({ accounts, ownerName, navigation, section, adding, onClose, onBack, onManageDemats, onBalanceChanged, onNotify }: {
+export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, section, adding, onClose, onBack, onManageDemats, onBalanceChanged, onNotify }: {
   accounts: Account[];
   ownerName: string;
+  sessionId?: string;
   navigation: ReactNode;
   section: 'portfolio' | 'demats';
   adding: boolean;
@@ -229,6 +233,7 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
           <>
             {navigation}
             <button type="button" className="secondary-button" onClick={onManageDemats}><Users size={15} /> Demat account holders</button>
+            <Link className="secondary-button" to={viewPaths['ipo-repayments']}><Hourglass size={15} aria-hidden="true" /> Pending repayments</Link>
             <div className="ipo-range-controls">
               {period === 'custom' ? <>
                 <DatePicker label="Applied from" value={custom.from} max={custom.to} onChange={(from) => setCustom((current) => ({ ...current, from }))} />
@@ -324,6 +329,8 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
             onNotify('IPO repayment recorded.');
           }} />
       ) : null}
+      {section === 'portfolio' && sessionId && !adding && !editing && !addingTo && !recordingResult && !receivingFrom
+        ? <IpoRepaymentReminder sessionId={sessionId} /> : null}
     </>
   );
 }

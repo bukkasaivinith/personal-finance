@@ -314,8 +314,12 @@ test('administrator approval and attachment rate limits are enforced by the data
     const read = async (id) => (await scalar('SELECT public.get_ipo_portfolio()')).applications.find((row) => row.id === id);
     const balances = async () => (await scalar("SELECT public.get_finance_scope('ledger')")).accounts;
     const allot = (id, allotted, value) => scalar('SELECT public.save_ipo_allotment_result($1, $2, $3)', [id, allotted, value]);
+    const pending = async () => (await db.query(
+      'SELECT application_id, holder, company, amount_due::float8, result_recorded_on::text, days_waiting FROM public.get_pending_ipo_repayments()',
+    )).rows;
 
     assert.equal((await read(ipo)).friend_repayment, null);
+    assert.deepEqual(await pending(), []);
     assert.equal((await read(ipo)).friend_funds_outstanding, 200);
     assert.equal((await read(personal)).friend_funds_outstanding, null);
     await assert.rejects(receive(ipo, receiving, 200), /Record the result/);
@@ -328,6 +332,16 @@ test('administrator approval and attachment rate limits are enforced by the data
     await assert.rejects(receive(personal, receiving, 200), /Record the result/);
     await allot(ipo, false, null);
     assert.deepEqual((await read(ipo)).friend_repayment, { expected_amount: 200, received_amount: null, received_on: null, account_name: null });
+    const refundDue = { application_id: ipo, holder: 'Friend', company: 'Friend refund IPO', amount_due: 200, result_recorded_on: day, days_waiting: 0 };
+    assert.deepEqual(await pending(), [refundDue]);
+    await db.exec('RESET ROLE');
+    const eventsTable = await scalar("SELECT CASE WHEN to_regclass('investment.ipo_events') IS NULL THEN 'public.ipo_events' ELSE 'investment.ipo_events' END");
+    const earlier = await scalar('SELECT ($1::date - 3)::text', [day]);
+    await db.query(`UPDATE ${eventsTable} SET event_date = $1 WHERE application_id = $2 AND command = 'record_result'`, [earlier, ipo]);
+    await signIn(investor);
+    assert.deepEqual(await pending(), [{ ...refundDue, result_recorded_on: earlier, days_waiting: 3 }]);
+    await allot(ipo, true, 200);
+    assert.deepEqual(await pending(), [refundDue]);
     assert.deepEqual((await balances())[funding], { balance: 1000, usage: 0, ipo_committed: 200 });
     await assert.rejects(receive(ipo, foreignBank, 200), /your own active bank/);
     await assert.rejects(receive(ipo, receiving, 200.012), /repayment amount/);
@@ -336,6 +350,7 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.deepEqual(receipt, { expected_amount: 200, received_amount: 200, received_on: day, account_name: 'Receiving bank' });
     assert.deepEqual(await receive(ipo, receiving, 200), receipt);
     assert.deepEqual((await read(ipo)).friend_repayment, receipt);
+    assert.deepEqual(await pending(), []);
     assert.equal((await read(ipo)).friend_funds_outstanding, null);
     await assert.rejects(receive(ipo, funding, 200), /already has a recorded repayment/);
     await assert.rejects(scalar('SELECT public.archive_ipo_portfolio_application($1)', [ipo]), /linked activity/);
@@ -348,6 +363,7 @@ test('administrator approval and attachment rate limits are enforced by the data
       invested_amount: null, realized_profit_loss: null, present_total_value: 225.5, not_allotted: false,
     });
     assert.equal((await read(profitable)).friend_repayment.expected_amount, 225.5);
+    assert.equal((await pending())[0].amount_due, 225.5);
     assert.equal((await balances())[funding].balance, 800);
     await receive(profitable, funding, 225.5);
     assert.deepEqual((await balances())[funding], { balance: 825.5, usage: 3 });
@@ -362,10 +378,18 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.equal(Number(await scalar("SELECT sum(amount) FROM public.transactions WHERE transaction_kind = 'expense'")), 40);
     await assert.rejects(db.query('UPDATE public.transactions SET amount = 1 WHERE to_account_id = $1', [receiving]), /managed by IPO/);
     await assert.rejects(db.query('SELECT * FROM app_security.ipo_friend_repayments'), { code: '42501' });
+    const zero = await save('Nothing due IPO', friend);
+    await allot(zero, true, 0);
+    const unpaid = await save('Unpaid refund IPO', friend);
+    await allot(unpaid, false, null);
+    assert.deepEqual((await pending()).map(({ application_id }) => application_id), [unpaid]);
     await signIn(outsider);
+    assert.deepEqual(await pending(), []);
     assert.equal(await read(ipo), undefined);
     await assert.rejects(allot(ipo, true, 250), /unavailable|workspace owner/);
     await assert.rejects(receive(ipo, foreignBank, 200), /Record the result/);
+    await db.exec('RESET ROLE; SET ROLE anon');
+    await assert.rejects(pending(), { code: '42501' });
   });
 
   await t.test('finance reports keep 100,000 transactions on the database and protect each workspace', async (reportTest) => {

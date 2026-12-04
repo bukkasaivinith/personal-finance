@@ -43,6 +43,18 @@
   flex-shrink: 0;
 }
 
+.account-list.ipo-repayment-reminder-list {
+  list-style: none;
+  max-height: min(48vh, 22rem);
+  margin: 0;
+  overflow-y: auto;
+  padding: 0;
+}
+
+.ipo-repayment-reminder-list .account-info {
+  overflow-wrap: anywhere;
+}
+
 .ipo-company-list-header {
   flex-wrap: wrap;
   gap: 8px 16px;

@@ -6,6 +6,7 @@ import {
   ChartNoAxesCombined,
   HeartPulse,
   Home,
+  Hourglass,
   ListChecks,
   Plus,
   PiggyBank,
@@ -29,6 +30,7 @@ export const viewPaths = {
   investments: '/investments',
   'ipo-portfolio': '/investments/ipo',
   'ipo-demats': '/investments/ipo/demats',
+  'ipo-repayments': '/investments/ipo/repayments',
   athlete: '/athlete-hub',
   'athlete-activity': '/athlete-hub/activities/:activityId',
   habits: '/habits',
@@ -94,6 +96,7 @@ const investmentNavigation: NavItem[] = [
   { id: 'investments', label: 'Investments', icon: ChartNoAxesCombined },
   { id: 'ipo-portfolio', label: 'IPO', icon: BarChart3 },
   { id: 'ipo-demats', label: 'Demat account holders', icon: Users },
+  { id: 'ipo-repayments', label: 'Pending repayments', icon: Hourglass },
 ];
 
 type SidebarItem = NavItem & { mobileLabel?: string; submenu?: { id: string; pages: NavItem[] } };
@@ -121,6 +124,7 @@ export const pageCopy: Record<View, { title: string; eyebrow: string }> = {
   investments: { title: 'Investments', eyebrow: 'Capital, returns and reinvestment' },
   'ipo-portfolio': { title: 'Portfolio', eyebrow: 'IPO' },
   'ipo-demats': { title: 'Demat account holders', eyebrow: 'IPO' },
+  'ipo-repayments': { title: 'Pending repayments', eyebrow: 'IPO' },
   athlete: { title: 'Athlete Hub', eyebrow: 'Private training and recovery' },
   'athlete-activity': { title: 'Activity details', eyebrow: 'Athlete Hub' },
   habits: { title: 'Habit Tracker', eyebrow: 'Small steps, lasting change' },

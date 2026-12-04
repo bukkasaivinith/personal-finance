@@ -23,6 +23,15 @@ export type IpoFriendRepayment = {
   account_name: string | null;
 };
 
+export type PendingIpoRepayment = {
+  application_id: string;
+  holder: string;
+  company: string;
+  amount_due: number;
+  result_recorded_on: string | null;
+  days_waiting: number | null;
+};
+
 export type IpoApplication = Partial<IpoApplicationResult> & {
   id: string;
   company_id: string;
@@ -86,6 +95,12 @@ export async function loadIpoPortfolio(signal?: AbortSignal): Promise<IpoPortfol
   const { data, error } = await (signal ? request.abortSignal(signal) : request);
   if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not complete the IPO request. Please try again.');
   return data as IpoPortfolioData;
+}
+
+export async function loadPendingIpoRepayments(signal: AbortSignal): Promise<PendingIpoRepayment[]> {
+  const { data, error } = await supabase.rpc('get_pending_ipo_repayments').abortSignal(signal);
+  if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not load pending repayments.');
+  return data as PendingIpoRepayment[];
 }
 
 export async function saveIpoApplications(draft: IpoApplicationDraft, allocations: IpoLotAllocation[], totalLots: number, requestId: string): Promise<void> {
