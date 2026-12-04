@@ -316,6 +316,8 @@ test('administrator approval and attachment rate limits are enforced by the data
     const result = (id, pnl, notAllotted) => scalar('SELECT public.save_ipo_portfolio_result($1, $2, NULL, $3)', [id, pnl, notAllotted]);
 
     assert.equal((await read(ipo)).friend_repayment, null);
+    assert.equal((await read(ipo)).friend_funds_outstanding, 200);
+    assert.equal((await read(personal)).friend_funds_outstanding, null);
     await assert.rejects(receive(ipo, receiving, 200), /Record the result/);
     await result(personal, null, true);
     await assert.rejects(receive(personal, receiving, 200), /Record the result/);
@@ -329,6 +331,7 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.deepEqual(receipt, { expected_amount: 200, received_amount: 200, received_on: day, account_name: 'Receiving bank' });
     assert.deepEqual(await receive(ipo, receiving, 200), receipt);
     assert.deepEqual((await read(ipo)).friend_repayment, receipt);
+    assert.equal((await read(ipo)).friend_funds_outstanding, null);
     await assert.rejects(receive(ipo, funding, 200), /already has a recorded repayment/);
     await assert.rejects(scalar('SELECT public.archive_ipo_portfolio_application($1)', [ipo]), /linked activity/);
     assert.deepEqual((await balances())[funding], { balance: 800, usage: 1 });

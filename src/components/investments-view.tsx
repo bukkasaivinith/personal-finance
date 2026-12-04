@@ -225,13 +225,19 @@ export function InvestmentsView({ investments, investmentTypes, accounts, action
   const active = investments.filter((investment) => investment.status === 'active');
   const activeCapital = active.reduce((sum, investment) => sum + investment.principalAmount, 0);
   const activeMarkedValue = active.reduce((sum, investment) => sum + (investment.currentEstimatedValue ?? investment.principalAmount), 0);
-  const realisedProfitPaise = investments.reduce((sum, investment) => {
-    const profit = investment.status === 'settled' ? (investment.profitAmount ?? 0) : investment.withdrawnProfit;
-    return sum + Math.round(profit * 100);
-  }, 0);
-  const regularPrincipalPaise = investments.reduce((sum, investment) => sum + Math.round(investment.principalAmount * 100), 0);
-  const grandTotalInvested = (regularPrincipalPaise + Math.round((ipoTotals?.invested ?? 0) * 100)) / 100;
-  const grandNetResult = (realisedProfitPaise + Math.round((ipoTotals?.netResult ?? 0) * 100)) / 100;
+  const { principalPaise, realisedProfitPaise } = useMemo(() => {
+    let principalPaise = 0;
+    let realisedProfitPaise = 0;
+    for (const investment of investments) {
+      const principal = Math.round(investment.principalAmount * 100);
+      const realised = investment.status === 'settled' ? (investment.profitAmount ?? 0) : investment.withdrawnProfit;
+      principalPaise += principal;
+      realisedProfitPaise += Math.round(realised * 100);
+    }
+    return { principalPaise, realisedProfitPaise };
+  }, [investments]);
+  const grandTotalInvested = (principalPaise + Math.round((ipoTotals?.invested ?? 0) * 100)) / 100;
+  const grandNetResult = (realisedProfitPaise + Math.round((ipoTotals?.realisedResult ?? 0) * 100)) / 100;
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const insightStart = useMemo(() => {
     const today = todayKey();
@@ -285,11 +291,11 @@ export function InvestmentsView({ investments, investmentTypes, accounts, action
     <div className="investment-overview-metrics">
       <div className="investment-overview-row investment-overview-primary">
         <Metric label="Grand total invested" value={formatMoney(grandTotalInvested)}
-          foot={<>{partialTotals ?? 'Investment principal and IPO allotment costs'}
+          foot={<>{partialTotals ?? 'Investment capital, including IPO money still with friends'}
             {ipoError ? <><br /><button type="button" className="text-button" onClick={() => setIpoRevision((current) => current + 1)}>Retry IPO totals</button></> : null}
           </>} icon={<WalletCards size={16} />} />
         <Metric label="Grand total net profit / loss" value={formatMoney(grandNetResult)}
-          foot={partialTotals ?? 'Realised results across investments and IPOs'} icon={<TrendingUp size={16} />} />
+          foot={partialTotals ?? 'Realised gains after losses, including IPO repayments'} icon={<TrendingUp size={16} />} />
         <Metric label="Capital committed" value={formatMoney(activeCapital)} foot={`${active.length} active ${active.length === 1 ? 'investment' : 'investments'}`} icon={<BriefcaseBusiness size={16} />} />
         <Metric label="Current estimated value" value={formatMoney(activeMarkedValue)} foot="Private mark-to-market on active investments" icon={<ChartNoAxesCombined size={16} />} />
       </div>

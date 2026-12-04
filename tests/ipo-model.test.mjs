@@ -53,6 +53,7 @@ test('IPO totals cover only applications in the selected range and keep losses s
  assert.equal(summary.applicationCount, 3);
  assert.equal(summary.applied, 45000);
  assert.equal(summary.invested, 15000);
+ assert.equal(summary.realisedResult, 399.75);
  assert.equal(summary.profit, 550.25);
  assert.equal(summary.loss, 150.50);
  assert.equal(summary.netResult, 399.75);
@@ -63,6 +64,20 @@ test('IPO totals cover only applications in the selected range and keep losses s
  assert.deepEqual(ipoPortfolioRange('month', custom, date), { from: '2026-11-01', to: '2026-11-18' });
  assert.deepEqual(ipoPortfolioRange('year', custom, date), { from: '2026-01-01', to: '2026-11-18' });
  assert.equal(summarizeIpoPortfolio(entries, ipoPortfolioRange('all', custom, date)).applicationCount, 5);
+});
+
+test('grand totals replace unpaid friend capital and recorded losses when the final payout arrives', () => {
+ const base = { company: 'Example IPO', application_date: '2026-11-01', amount: 200, realized_profit_loss: -25 };
+ const pending = { ...base, friend_funds_outstanding: 200 };
+ const received = { ...base, friend_repayment: { received_amount: 185 } };
+ const summarize = (application) => summarizeIpoPortfolio([application], { from: '', to: '' });
+ assert.equal(summarize(pending).invested, 200);
+ assert.equal(summarize(pending).realisedResult, -25);
+ assert.equal(summarize(received).invested, 0);
+ assert.equal(summarize(received).realisedResult, -15);
+ const noReturn = summarize({ ...base, friend_repayment: { received_amount: 0 } });
+ assert.equal(noReturn.invested, 0);
+ assert.equal(noReturn.realisedResult, -200);
 });
 
 test('IPO custom dates reset to a rolling six calendar months including end-of-month dates', () => {

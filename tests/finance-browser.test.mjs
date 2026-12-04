@@ -1605,13 +1605,13 @@ test('a password recovery link only resets its account with another signed-in ta
   assert.equal(await page.getByRole('heading', { name: 'Choose a new password' }).count(), 0);
 });
 
-test('investment grand totals combine recorded amounts and recover when the IPO read fails', { timeout: 120000 }, async (t) => {
+test('investment grand totals show outstanding friend funds and realised gains after losses', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const { page } = await newPage(browser);
   const regular = {
     id: 'active', name: 'Active investment', investment_type: 'Fund', investment_type_id: 'fund', status: 'active',
     principal_amount: 1000.25, invested_on: '2026-11-01', accounting_mode: 'return_to_funding', funding_account_id: 'bank',
-    profit_amount: null, final_amount: null, current_estimated_value: 1500, target_amount: null, maturity_date: null,
+    profit_amount: null, final_amount: null, current_estimated_value: 180, target_amount: null, maturity_date: null,
   };
   const settled = { ...regular, id: 'settled', name: 'Settled investment', status: 'settled', principal_amount: 2000.10,
     profit_amount: 100.25, final_amount: 2100.35, settled_on: '2026-11-03' };
@@ -1621,12 +1621,17 @@ test('investment grand totals combine recorded amounts and recover when the IPO 
     { investment_id: 'settled', amount_received: 2040.15, capital_return: 2000.10, profit_amount: 40.05 },
   ];
   const ipo = { company: 'Example IPO', application_date: '2026-11-01' };
+  const refund = { ...ipo, amount: 1500, not_allotted: true, friend_funds_outstanding: 1500 };
+  const unpaidProfit = { ...ipo, amount: 700, friend_funds_outstanding: 700, realized_profit_loss: 50 };
   const applications = [
-    { ...ipo, amount: 500.25, realized_profit_loss: 32.47 },
+    { ...ipo, amount: 500.25, realized_profit_loss: 32.47, present_total_value: 3000 },
     { ...ipo, amount: 1200, invested_amount: 700, realized_profit_loss: -10.20 },
     { ...ipo, amount: 200.57, present_total_value: 0 },
     { ...ipo, amount: 900 },
-    { ...ipo, amount: 1500, not_allotted: true },
+    { ...ipo, amount: 1000, friend_funds_outstanding: 1000 },
+    refund,
+    unpaidProfit,
+    { ...ipo, amount: 300, realized_profit_loss: 100, friend_repayment: { received_amount: 325 } },
   ];
   const tables = new Map([
     ['investments', [regular, settled, legacy]],
@@ -1656,15 +1661,20 @@ test('investment grand totals combine recorded amounts and recover when the IPO 
   const result = page.locator('.metric-card').filter({ hasText: 'Grand total net profit / loss' });
   await capital.getByText('₹3,000.35', { exact: true }).waitFor();
   await result.getByText('₹120.3', { exact: true }).waitFor();
+  const realised = page.locator('.metric-card').filter({ has: page.getByText('Realised profit / loss', { exact: true }) });
+  await realised.getByText('₹120.3', { exact: true }).waitFor();
   await result.getByText('Regular investments only · IPO totals unavailable').waitFor();
 
   ipoUnavailable = false;
   await capital.getByRole('button', { name: 'Retry IPO totals' }).click();
-  await capital.getByText('₹4,401.17', { exact: true }).waitFor();
-  await result.getByText('₹142.57', { exact: true }).waitFor();
+  await capital.getByText('₹7,601.17', { exact: true }).waitFor();
+  await result.getByText('₹167.57', { exact: true }).waitFor();
+  Object.assign(refund, { friend_funds_outstanding: null, friend_repayment: { received_amount: 1500 } });
+  Object.assign(unpaidProfit, { friend_funds_outstanding: null, friend_repayment: { received_amount: 750 } });
+  regular.current_estimated_value = 220;
   await page.reload();
-  await capital.getByText('₹4,401.17', { exact: true }).waitFor();
-  await result.getByText('₹142.57', { exact: true }).waitFor();
+  await capital.getByText('₹5,401.17', { exact: true }).waitFor();
+  await result.getByText('₹217.57', { exact: true }).waitFor();
 });
 
 test('IPO details unlocks the friend repayment checklist when a result is saved', { timeout: 120000 }, async (t) => {

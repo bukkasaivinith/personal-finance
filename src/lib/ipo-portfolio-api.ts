@@ -41,6 +41,7 @@ export type IpoApplication = Partial<IpoApplicationResult> & {
   company_lot_size?: number;
   adjustment?: number;
   can_change?: boolean;
+  friend_funds_outstanding?: number | null;
   friend_repayment?: IpoFriendRepayment | null;
   issue_price: number;
   amount: number;

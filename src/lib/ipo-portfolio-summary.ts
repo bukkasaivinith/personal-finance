@@ -29,6 +29,7 @@ export function summarizeIpoPortfolio(applications: IpoApplication[], { from, to
   let applicationCount = 0;
   let appliedPaise = 0;
   let investedPaise = 0;
+  let realisedResultPaise = 0;
   let profitPaise = 0;
   let lossPaise = 0;
   for (const application of applications) {
@@ -38,16 +39,28 @@ export function summarizeIpoPortfolio(applications: IpoApplication[], { from, to
     const group = companies.get(key) ?? { label: application.company, applications: [], resultPaise: null };
     group.applications.push(application);
     applicationCount++;
-    appliedPaise += Math.round(application.amount * 100);
+    const applied = Math.round(application.amount * 100);
+    appliedPaise += applied;
     const result = application.not_allotted ? null : application.realized_profit_loss;
-    if (!application.not_allotted) {
-      // A manual result can confirm an investment without specifying the allotment cost.
-      const cost = application.invested_amount
-        ?? (result != null || application.present_total_value != null ? application.amount : 0);
-      investedPaise += Math.round(cost * 100);
+    const resultPaise = Math.round((result ?? 0) * 100);
+    const repayment = application.friend_repayment;
+    const received = repayment?.received_amount;
+    const outstanding = application.friend_funds_outstanding ?? (repayment && received == null ? application.amount : null);
+    if (received != null) {
+      realisedResultPaise += Math.round(received * 100) - applied;
+    } else if (outstanding != null) {
+      investedPaise += Math.round(outstanding * 100);
+      realisedResultPaise += Math.min(resultPaise, 0);
+    } else {
+      if (!application.not_allotted) {
+        // A manual result can confirm an investment without specifying the allotment cost.
+        const cost = application.invested_amount
+          ?? (result != null || application.present_total_value != null ? application.amount : 0);
+        investedPaise += Math.round(cost * 100);
+      }
+      realisedResultPaise += resultPaise;
     }
     if (result != null) {
-      const resultPaise = Math.round(result * 100);
       group.resultPaise = (group.resultPaise ?? 0) + resultPaise;
       if (resultPaise > 0) profitPaise += resultPaise;
       if (resultPaise < 0) lossPaise -= resultPaise;
@@ -60,6 +73,7 @@ export function summarizeIpoPortfolio(applications: IpoApplication[], { from, to
     applicationCount,
     applied: appliedPaise / 100,
     invested: investedPaise / 100,
+    realisedResult: realisedResultPaise / 100,
     profit: profitPaise / 100,
     loss: lossPaise / 100,
     netResult: (profitPaise - lossPaise) / 100,
