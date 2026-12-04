@@ -615,14 +615,24 @@ test('large ledgers load summaries and one page of rows through the browser', { 
       data = { income: 100, expense: 32, total, savingsDeposits: 0, largestIncome: { name: row(1).name, amount: 2 },
         largestExpense: null, groups: [], balances: {}, previous: null, trend: [row(1)],
         rows: Array.from({ length: 25 }, (_, index) => row(index + 1)) };
+      if (input.p_filters.search) {
+        assert.equal(input.p_filters.search, 'Test account');
+        Object.assign(data, { total: 26, income: 52, expense: 0, trend: [row(1)] });
+      }
     } else {
       pageRequests.push(input);
       assert.equal(input.p_limit, 25);
       const search = input.p_filters.search;
-      assert.ok(search === '' || search === undefined || search === 'older deposit');
-      data = search ? { total: 1, rows: [row(total, search)] } : {
-        total, rows: Array.from({ length: 25 }, (_, index) => row(input.p_offset + index + 1)),
-      };
+      if (input.p_savings) {
+        assert.equal(search, 'Test account');
+        assert.equal(input.p_offset, 25);
+        data = { rows: [row(total, 'Matching transaction on page two')] };
+      } else {
+        assert.ok(search === '' || search === undefined || search === 'older deposit');
+        data = search ? { total: 1, rows: [row(total, search)] } : {
+          total, rows: Array.from({ length: 25 }, (_, index) => row(input.p_offset + index + 1)),
+        };
+      }
       Object.assign(data, { hasAny: true, income: total * 2, expense: 0 });
     }
     return route.fulfill({ json: data, headers: { 'access-control-allow-origin': '*' } });
@@ -646,6 +656,14 @@ test('large ledgers load summaries and one page of rows through the browser', { 
   await page.getByText('100000 transactions in your filtered view').waitFor();
   await metrics().filter({ has: page.getByText('Income', { exact: true }) }).getByText('₹100', { exact: true }).waitFor();
   await metrics().filter({ has: page.getByText('Expenses', { exact: true }) }).getByText('₹32', { exact: true }).waitFor();
+  await page.getByRole('searchbox', { name: 'Search transactions' }).fill('  Test account  ');
+  await page.getByText('26 transactions in your filtered view').waitFor();
+  await metrics().filter({ has: page.getByText('Income', { exact: true }) }).getByText('₹52', { exact: true }).waitFor();
+  await page.getByText('Showing 25 of 26', { exact: true }).scrollIntoViewIfNeeded();
+  await page.getByText('Matching transaction on page two', { exact: true }).waitFor();
+  assert.ok(pageRequests.some(({ p_filters, p_offset }) => p_filters.search === 'Test account' && p_offset === 25));
+  await page.getByRole('searchbox', { name: 'Search transactions' }).clear();
+  await page.getByText('100000 transactions in your filtered view').waitFor();
   assert.equal(rpcCalls.includes('get_finance_transaction_page'), false);
 });
 
@@ -1011,7 +1029,7 @@ test('Analytics offers only filters matching the other selections and selected d
     { ...bank, name: 'Grocery purchase', transaction_type_id: 'groceries', transaction_type_name: 'Groceries', category_id: 'food', category_name: 'Food', transaction_date: date(15) },
     { ...bank, name: 'Electricity payment', transaction_type_id: 'bills', transaction_type_name: 'Bills', category_id: 'household', category_name: 'Household', transaction_date: date(14) },
     { ...cash, name: 'Cinema ticket', transaction_type_id: 'leisure', transaction_type_name: 'Leisure', category_id: 'movies', category_name: 'Movies', transaction_date: date(15) },
-    { ...cash, name: 'Cash wage', transaction_type_id: 'wages', transaction_type_name: 'Wages', transaction_kind: 'income', transaction_date: date(15) },
+    { ...cash, name: 'Cash wage', transaction_type_id: 'wages', transaction_type_name: 'Wages', transaction_kind: 'income', transaction_date: date(15), amount: 1234.5 },
     { ...cash, name: 'Cash deposit', transaction_type_id: 'deposit', transaction_type_name: 'Deposit', transaction_kind: 'transfer', to_account_id: bank.account_id, to_account_name: bank.account_name, transaction_date: date(15) },
   ].map((row, index) => ({ ...transaction, ...row, id: 'analytics-' + index }));
   const { page } = await newPage(browser, rows);
@@ -1019,6 +1037,24 @@ test('Analytics offers only filters matching the other selections and selected d
   await page.goto(origin + '/analytics');
   await signIn(page);
 
+  const search = page.getByRole('searchbox', { name: 'Search transactions' });
+  const statement = page.locator('.finance-analytics-table');
+  for (const [term, name, count] of [
+    ['grocery', 'Grocery purchase', 1],
+    ['household', 'Electricity payment', 1],
+    ['INCOME', 'Cash wage', 1],
+    ['bank', 'Cash deposit', 3],
+    ['manual', 'Cash wage', 5],
+    ['₹1,234.50', 'Cash wage', 1],
+    [date(14), 'Electricity payment', 1],
+  ]) {
+    await search.fill(term);
+    await statement.getByText(name, { exact: true }).waitFor();
+    assert.equal(await statement.locator('tbody tr').count(), count);
+  }
+  await search.fill('zzzz no matching entry');
+  await page.getByText('No transactions match these filters.', { exact: true }).waitFor();
+  await search.clear();
   const filter = (name) => page.getByRole('combobox', { name, exact: true });
   const menuOptions = () => page.getByRole('listbox').getByRole('option');
   async function checkMenu(name, expected, choice) {
@@ -1035,9 +1071,12 @@ test('Analytics offers only filters matching the other selections and selected d
   await checkMenu('Category', ['Food', 'Household'], 'Household');
   await checkMenu('Account', ['Bank']);
   await checkMenu('Type', ['Expense']);
-  const statement = page.locator('.finance-analytics-table');
   await statement.getByText('Electricity payment').waitFor();
   assert.equal(await statement.locator('tbody tr').count(), 1);
+  await search.fill('grocery');
+  await page.getByText('No transactions match these filters.', { exact: true }).waitFor();
+  await search.clear();
+  await statement.getByText('Electricity payment').waitFor();
 
   await page.getByRole('button', { name: 'Daily', exact: true }).click();
   assert.equal(await filter('Account').textContent(), 'Bank');

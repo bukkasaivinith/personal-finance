@@ -451,6 +451,24 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.equal(analysis.trend.length, 24);
     assert.equal(analysis.balances[account], 50100);
 
+    const searchAnalysis = (search, filters = {}) => scalar("SELECT public.get_finance_analysis($1, NULL, 'day')", [
+      { from: '2026-01-02', to: '2026-01-02', ...filters, search },
+    ]);
+    const receipt = await searchAnalysis('receipt 10%');
+    assert.equal(receipt.total, 1);
+    assert.equal(receipt.expense, 1);
+    assert.equal(receipt.trend[0].amount, 1);
+    assert.equal((await searchAnalysis('receipt 10%', { kind: 'income' })).total, 0);
+    assert.equal((await searchAnalysis('Test BANK', { kind: 'expense' })).total, (await searchAnalysis('expense')).total);
+    const allOnDay = (await searchAnalysis('')).total;
+    assert.equal((await searchAnalysis('02 JAN 2026')).total, allOnDay);
+    assert.equal((await searchAnalysis('2026-01-02')).total, allOnDay);
+    assert.equal((await searchAnalysis('manual')).total, allOnDay);
+    assert.equal((await searchAnalysis('uncategorised')).total, allOnDay);
+    assert.equal((await searchAnalysis('₹2.00')).total, (await searchAnalysis('income')).total);
+    assert.equal((await searchAnalysis('01 Sept 2026', { from: '2026-09-01', to: '2026-09-01' })).total,
+      (await searchAnalysis('2026-09-01', { from: '2026-09-01', to: '2026-09-01' })).total);
+
     const monthlyDashboard = await measure('Current-month dashboard', "SELECT public.get_finance_dashboard('2026-11-01', '2026-11-15')");
     const monthlyAnalysis = await scalar("SELECT public.get_finance_analysis($1, '2026-11-15', 'day')",
       [{ from: '2026-11-01', to: '2026-11-15' }]);
@@ -479,9 +497,13 @@ test('administrator approval and attachment rate limits are enforced by the data
     ]);
     assert.equal(filteredRows.total, 1);
     assert.equal(filteredRows.rows[0].to_account_id, account);
+    const searchSavings = await scalar("SELECT public.get_finance_rows($1, true)", [{ source: 'savings', search: 'test bank' }]);
+    assert.equal(searchSavings.total, 1);
+    assert.equal(searchSavings.rows[0].to_account_id, account);
 
     await signIn(replacement);
     assert.deepEqual((await scalar('SELECT public.get_finance_rows()')).rows, []);
+    assert.equal((await searchAnalysis('Test Bank')).total, 0);
     assert.deepEqual((await scalar("SELECT public.get_finance_scope('ledger')")).accounts, {});
     const foreignDashboard = await scalar("SELECT public.get_finance_dashboard('2026-11-01', '2026-11-15')");
     assert.deepEqual(foreignDashboard.accounts, {});

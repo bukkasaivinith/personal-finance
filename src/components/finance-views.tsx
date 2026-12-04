@@ -841,11 +841,21 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
   const [customFrom, setCustomFrom] = useState(monthly.from);
   const [customTo, setCustomTo] = useState(monthly.to);
   const [selectedFilters, setFilters] = useState(emptyAnalyticsFilters);
+  const [searchInput, setSearchInput] = useState('');
+  const [reportSearch, setReportSearch] = useState('');
+  const searchTerm = searchInput.trim();
+  const search = report ? reportSearch : searchTerm;
+  const searchPending = Boolean(report && search !== searchTerm);
   const [compare, setCompare] = useState(false);
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
   const exportRequest = useRef<AbortController | null>(null);
   useEffect(() => () => exportRequest.current?.abort(), []);
+  useEffect(() => {
+    if (!searchPending) return;
+    const timeout = window.setTimeout(() => setReportSearch(searchTerm), 200);
+    return () => window.clearTimeout(timeout);
+  }, [searchPending, searchTerm]);
   const allDates = useMemo(() => {
     if (!transactions.length) return null;
     let from = transactions[0].date;
@@ -877,8 +887,9 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
   if (validRange && filters !== selectedFilters) setFilters(filters);
 
   const options = useMemo(() => analyticsFilterOptions(periodFacets, filters), [periodFacets, filters]);
-  const analytics = useMemo(() => analyzeTransactions(periodTransactions, { ...emptyTransactionAnalysisFilters, ...filters, from, to }),
-    [periodTransactions, filters, from, to]);
+  const reportFilters = useMemo(() => ({ ...filters, from, to, search }), [filters, from, to, search]);
+  const analytics = useMemo(() => analyzeTransactions(periodTransactions, { ...emptyTransactionAnalysisFilters, ...reportFilters }),
+    [periodTransactions, reportFilters]);
   const localBalance = useMemo(() => accountBalanceAsOf(accounts, accountTransactions, transactions,
     range === 'all' ? null : to, filters.account), [accounts, accountTransactions, transactions, range, to, filters.account]);
   const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 || 1);
@@ -888,9 +899,8 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
     return { from: dateOffset(anchor, -days), to: dateOffset(anchor, -1) };
   }, [from, days]);
   const localPrevious = useMemo(() => !report && compare && validRange && range !== 'all'
-    ? analyzeTransactions(transactions, { ...emptyTransactionAnalysisFilters, ...filters, ...previousRange }) : null,
-    [report, compare, validRange, range, transactions, filters, previousRange]);
-  const reportFilters = useMemo(() => ({ ...filters, from, to }), [filters, from, to]);
+    ? analyzeTransactions(transactions, { ...emptyTransactionAnalysisFilters, ...reportFilters, ...previousRange }) : null,
+    [report, compare, validRange, range, transactions, reportFilters, previousRange]);
   const reportRequest = useMemo(() => report && validRange && facets.data
     ? (signal: AbortSignal) => loadFinanceAnalysis(
       reportFilters, range === 'all' ? null : to, months > 36 ? 'year' : days > 62 ? 'month' : 'day',
@@ -994,6 +1004,15 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
       </div>
       {range === 'custom' ? <div className="analytics-date-range"><DatePicker label="From" value={customFrom} max={customTo || undefined} onChange={setCustomFrom} clearable /><DatePicker label="To" value={customTo} min={customFrom || undefined} onChange={setCustomTo} clearable /></div> : null}
       {from && to ? <p>{formatDate(from)} – {formatDate(to)}</p> : null}
+      <label className="search-field finance-analytics-search">
+        <Search size={16} aria-hidden="true" />
+        <input type="search" aria-label="Search transactions" placeholder="Search transactions" value={searchInput}
+          onChange={(event) => {
+            const value = event.target.value;
+            setSearchInput(value);
+            if (!value.trim()) setReportSearch('');
+          }} />
+      </label>
       <div className="form-grid finance-analytics-filters">
         {([['account', 'Account', options.account], ['category', 'Category', options.category]] as const).map(([key, label, values]) =>
           <label key={key}>{label}<Select aria-label={label} value={filters[key]} onChange={(event) => setFilters({ ...filters, [key]: event.target.value })}>
@@ -1038,11 +1057,11 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
       <section className="surface-card">
         <div className="card-title-row"><div><h3>Transaction statement</h3><p>{statementTotal} transactions in your filtered view</p></div>
           <div className="finance-export-actions">
-            {([['csv', 'CSV'], ['xlsx', 'Excel'], ['pdf', 'Print / PDF']] as const).map(([format, label]) => <button className="secondary-button" key={format} type="button" disabled={exporting} onClick={() => void exportStatement(format)}>{label}</button>)}
+            {([['csv', 'CSV'], ['xlsx', 'Excel'], ['pdf', 'Print / PDF']] as const).map(([format, label]) => <button className="secondary-button" key={format} type="button" disabled={exporting || searchPending} onClick={() => void exportStatement(format)}>{label}</button>)}
           </div>
         </div>
         {exportError ? <p className="form-error" role="alert">{exportError}</p> : null}
-        <AnalyticsStatement key={JSON.stringify([from, to, filters, compare])} rows={statement} total={statementTotal} loadMore={loadMore} />
+        <AnalyticsStatement key={JSON.stringify([reportFilters, compare])} rows={statement} total={statementTotal} loadMore={loadMore} />
       </section>
     </>}
   </>;

@@ -1,4 +1,4 @@
-import { toDateKey, transactionKindLabels, transactionKinds, type AnalyticsTransaction, type TransactionKind } from '@/lib/finance';
+import { formatDate, toDateKey, transactionKindLabels, transactionKinds, type AnalyticsTransaction, type TransactionKind } from '@/lib/finance';
 
 export type AnalysisPeriod = 'month' | 'last-month' | 'week' | 'all' | 'custom';
 
@@ -103,6 +103,9 @@ export function analyzeTransactions<Entry extends AnalyticsTransaction>(transact
   const min = filters.minAmount === '' ? 0 : Number(filters.minAmount);
   const max = filters.maxAmount === '' ? Infinity : Number(filters.maxAmount);
   const query = filters.search.trim().toLocaleLowerCase();
+  const amountQuery = query.replace(/[₹, ]/g, '');
+  const exactAmount = /^[0-9]{1,14}(\.[0-9]{1,2})?$/.test(amountQuery) ? Number(amountQuery) : null;
+  const dateQuery = query.replace(/\bsept\b/g, 'sep');
   const matches: Entry[] = [];
   let incomePaise = 0;
   let expensePaise = 0;
@@ -124,8 +127,10 @@ export function analyzeTransactions<Entry extends AnalyticsTransaction>(transact
       if (transaction.amount < min || transaction.amount > max) continue;
       if (!analyticsFilterKeys.every((key) => matchesAnalyticsFilter(transaction, key, filters[key]))) continue;
       const typeLabel = transaction.kind === 'savings' ? null : transactionKindLabels[transaction.kind];
-      if (query && ![transaction.name, transaction.categoryName, typeLabel, transaction.accountName, transaction.toAccountName]
-        .some((label) => label?.toLocaleLowerCase().includes(query))) continue;
+      if (query && transaction.amount !== exactAmount && ![transaction.name, transaction.categoryName || 'Uncategorised',
+        typeLabel, transaction.accountName, transaction.toAccountName, analyticsSources[transaction.source], transaction.date]
+        .some((label) => label?.toLocaleLowerCase().includes(query))
+        && !formatDate(transaction.date).toLocaleLowerCase().replace(/\bsept\b/g, 'sep').includes(dateQuery)) continue;
 
       matches.push(transaction);
       const amountPaise = Math.round(transaction.amount * 100);
