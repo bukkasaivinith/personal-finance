@@ -287,6 +287,75 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.equal((await read()).applications.length, 2);
   });
 
+  await t.test('friend repayments credit the chosen account once after the result', async () => {
+    await db.exec('RESET ROLE');
+    const investor = await addUser('repayment-investor@example.test');
+    const outsider = await addUser('repayment-outsider@example.test');
+    const addAccount = (name, balance) => scalar(`INSERT INTO public.accounts (user_id, name, opening_balance, opening_balance_date)
+      VALUES (auth.uid(), $1, $2, $3) RETURNING id`, [name, balance, day]);
+    await signIn(outsider);
+    await db.exec('SELECT public.open_finance_workspace()');
+    const foreignBank = await addAccount('Foreign bank', 20);
+    await signIn(investor);
+    await db.exec('SELECT public.open_finance_workspace()');
+    const funding = await addAccount('Funding bank', 1000);
+    const receiving = await addAccount('Receiving bank', 100);
+    const friend = await scalar("SELECT public.save_ipo_demat_account('Friend', 'Broker', 'friend', '')");
+    const self = await scalar("SELECT public.save_ipo_demat_account('Investor', 'Broker', 'self', '')");
+    const tomorrow = await scalar('SELECT ($1::date + 1)::text', [day]);
+    const save = async (company, demat) => (await scalar('SELECT public.save_ipo_portfolio_applications($1, $2, $3, 1)', [
+      randomUUID(), { company_name: company, classification: 'Mainboard', application_date: day, allotment_date: tomorrow,
+        issue_price: '200', lot_size: '1', account_id: funding },
+      JSON.stringify([{ demat_id: demat, lots: 1 }]),
+    ]))[0];
+    const ipo = await save('Friend refund IPO', friend);
+    const personal = await save('Personal refund IPO', self);
+    const receive = (id, account, amount) => scalar('SELECT public.record_ipo_friend_repayment($1, $2, $3)', [id, account, amount]);
+    const read = async (id) => (await scalar('SELECT public.get_ipo_portfolio()')).applications.find((row) => row.id === id);
+    const balances = async () => (await scalar("SELECT public.get_finance_scope('ledger')")).accounts;
+    const result = (id, pnl, notAllotted) => scalar('SELECT public.save_ipo_portfolio_result($1, $2, NULL, $3)', [id, pnl, notAllotted]);
+
+    assert.equal((await read(ipo)).friend_repayment, null);
+    await assert.rejects(receive(ipo, receiving, 200), /Record the result/);
+    await result(personal, null, true);
+    await assert.rejects(receive(personal, receiving, 200), /Record the result/);
+    await result(ipo, null, true);
+    assert.deepEqual((await read(ipo)).friend_repayment, { expected_amount: 200, received_amount: null, received_on: null, account_name: null });
+    assert.deepEqual((await balances())[funding], { balance: 1000, usage: 0, ipo_committed: 200 });
+    await assert.rejects(receive(ipo, foreignBank, 200), /your own active bank/);
+    await assert.rejects(receive(ipo, receiving, 200.012), /repayment amount/);
+
+    const receipt = await receive(ipo, receiving, 200);
+    assert.deepEqual(receipt, { expected_amount: 200, received_amount: 200, received_on: day, account_name: 'Receiving bank' });
+    assert.deepEqual(await receive(ipo, receiving, 200), receipt);
+    assert.deepEqual((await read(ipo)).friend_repayment, receipt);
+    await assert.rejects(receive(ipo, funding, 200), /already has a recorded repayment/);
+    await assert.rejects(scalar('SELECT public.archive_ipo_portfolio_application($1)', [ipo]), /linked activity/);
+    assert.deepEqual((await balances())[funding], { balance: 800, usage: 1 });
+    assert.deepEqual((await balances())[receiving], { balance: 300, usage: 1 });
+    assert.equal(Number(await scalar("SELECT count(*) FROM public.transactions WHERE transaction_kind <> 'transfer'")), 0);
+
+    const profitable = await save('Profitable friend IPO', friend);
+    await result(profitable, 25.50, false);
+    assert.equal((await read(profitable)).friend_repayment.expected_amount, 225.5);
+    await receive(profitable, funding, 225.5);
+    assert.deepEqual((await balances())[funding], { balance: 825.5, usage: 3 });
+    assert.equal(Number(await scalar("SELECT sum(amount) FROM public.transactions WHERE transaction_kind = 'income'")), 25.5);
+
+    const loss = await save('Friend IPO loss', friend);
+    await result(loss, -40, false);
+    assert.equal((await read(loss)).friend_repayment.expected_amount, 160);
+    await receive(loss, receiving, 160);
+    assert.deepEqual((await balances())[funding], { balance: 625.5, usage: 4 });
+    assert.deepEqual((await balances())[receiving], { balance: 460, usage: 2 });
+    assert.equal(Number(await scalar("SELECT sum(amount) FROM public.transactions WHERE transaction_kind = 'expense'")), 40);
+    await assert.rejects(db.query('UPDATE public.transactions SET amount = 1 WHERE to_account_id = $1', [receiving]), /managed by IPO/);
+    await assert.rejects(db.query('SELECT * FROM app_security.ipo_friend_repayments'), { code: '42501' });
+    await signIn(outsider);
+    assert.equal(await read(ipo), undefined);
+    await assert.rejects(receive(ipo, foreignBank, 200), /Record the result/);
+  });
+
   await t.test('finance reports keep 100,000 transactions on the database and protect each workspace', async (reportTest) => {
     await useSession(owner);
     await db.exec('SELECT public.open_finance_workspace()');

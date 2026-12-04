@@ -3,6 +3,7 @@ import { ArrowLeft, Building2, ChevronRight, FileText, Pencil, Plus, Search, Tra
 import { AddIpoForm } from '@/components/add-ipo-form';
 import { DatePicker } from '@/components/date-picker';
 import { IpoDematAccounts } from '@/components/ipo-demat-accounts';
+import { IpoRepaymentForm } from '@/components/ipo-repayment-form';
 import { IpoResultForm } from '@/components/ipo-result-form';
 import { Select } from '@/components/select';
 import { EmptyPanel, Metric } from '@/components/ui';
@@ -18,7 +19,7 @@ function ProfitLoss({ value }: { value: number }) {
   return <span className={`ipo-profit-loss ${tone}`}>{label} {formatMoney(value)}</span>;
 }
 
-function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, onBack, onEdit, onDelete, onRecordResult }: {
+function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, onBack, onEdit, onDelete, onRecordResult, onReceive }: {
   title: string;
   applications: IpoApplication[];
   deleting: string;
@@ -28,8 +29,11 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
   onEdit: (application: IpoApplication) => void;
   onDelete: (application: IpoApplication) => void;
   onRecordResult: (application: IpoApplication) => void;
+  onReceive: (application: IpoApplication) => void;
 }) {
   const listings = new Map(applications.map((application) => [application.company_id, application]));
+  const repayments = applications.flatMap((application) => application.friend_repayment
+    ? [{ application, repayment: application.friend_repayment }] : []);
   const today = ipoTodayKey();
   return (
     <section className="surface-card" aria-labelledby="ipo-details-title">
@@ -96,6 +100,32 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
           </tbody>
         </table>
       </div> : <EmptyPanel icon={<FileText size={20} />} title="No applications in this group" description="Go back to see the rest of your applications." />}
+      {repayments.length ? (
+        <section className="ipo-friend-repayments" aria-labelledby="ipo-repayments-title">
+          <h3 id="ipo-repayments-title">Friend repayments</h3>
+          <div className="account-list">
+            {repayments.map(({ application, repayment }) => {
+              const holder = formatDematAccount(application.holder, application.demat, application.broker);
+              const received = repayment.received_on !== null;
+              return (
+                <label className="account-row" key={application.id}>
+                  <input type="checkbox" checked={received} disabled={received || Boolean(deleting)}
+                    aria-label={received ? `Repayment received from ${holder}` : `Mark repayment received from ${holder}`}
+                    onChange={() => onReceive(application)} />
+                  <span className="account-info">
+                    <b>{holder}</b>
+                    <small>{repayment.received_on ? `Received in ${repayment.account_name} · ${formatDate(repayment.received_on)}` : 'Awaiting repayment'}</small>
+                  </span>
+                  <span className="account-balance">
+                    <b>{formatMoney(repayment.received_amount ?? repayment.expected_amount)}</b>
+                    <small>{received ? 'Received' : 'Expected'}</small>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
     </section>
   );
 }
@@ -118,6 +148,7 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
   const [editing, setEditing] = useState<IpoApplication>();
   const [addingTo, setAddingTo] = useState<IpoApplication>();
   const [recordingResult, setRecordingResult] = useState<IpoApplication>();
+  const [receivingFrom, setReceivingFrom] = useState<IpoApplication>();
   const [deleting, setDeleting] = useState('');
   const deletionPending = useRef(false);
   const [details, setDetails] = useState<{ id: string; label: string }>();
@@ -227,7 +258,7 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
         <IpoApplicationDetails title={activeDetails.label} applications={selectedApplications} deleting={deleting}
           canAdd={data.add_application_supported === true} onAdd={(application) => { setActionError(''); setAddingTo(application); }}
           onBack={clearDetails} onEdit={(application) => { setActionError(''); setEditing(application); }} onDelete={(application) => void remove(application)}
-          onRecordResult={setRecordingResult} />
+          onRecordResult={setRecordingResult} onReceive={setReceivingFrom} />
       ) : (
         <>
           <div className="metrics-grid ipo-portfolio-metrics">
@@ -277,7 +308,19 @@ export function IpoPortfolio({ accounts, ownerName, navigation, section, adding,
             : application) }));
           setRecordingResult(undefined);
           onNotify('IPO result saved.');
+          void refresh();
         }} />
+      ) : null}
+      {receivingFrom && section === 'portfolio' ? (
+        <IpoRepaymentForm key={receivingFrom.id} application={receivingFrom} accounts={accounts}
+          onClose={() => setReceivingFrom(undefined)} onSaved={(repayment) => {
+            onBalanceChanged();
+            setData((current) => current && ({ ...current, applications: current.applications.map((application) => application.id === receivingFrom.id
+              ? { ...application, friend_repayment: repayment, can_change: false }
+              : application) }));
+            setReceivingFrom(undefined);
+            onNotify('IPO repayment recorded.');
+          }} />
       ) : null}
     </>
   );

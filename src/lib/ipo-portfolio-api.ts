@@ -16,6 +16,13 @@ export type IpoApplicationResult = {
   not_allotted: boolean;
 };
 
+export type IpoFriendRepayment = {
+  expected_amount: number;
+  received_amount: number | null;
+  received_on: string | null;
+  account_name: string | null;
+};
+
 export type IpoApplication = Partial<IpoApplicationResult> & {
   id: string;
   company_id: string;
@@ -34,6 +41,7 @@ export type IpoApplication = Partial<IpoApplicationResult> & {
   company_lot_size?: number;
   adjustment?: number;
   can_change?: boolean;
+  friend_repayment?: IpoFriendRepayment | null;
   issue_price: number;
   amount: number;
   lot_size: number;
@@ -109,6 +117,17 @@ export async function saveIpoApplicationResult(id: string, profitLoss: number | 
   });
   if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not complete the IPO request. Please try again.');
   return data as IpoApplicationResult;
+}
+
+export async function recordIpoFriendRepayment(id: string, accountId: string, amount: number): Promise<IpoFriendRepayment> {
+  const { data, error } = await supabase.rpc('record_ipo_friend_repayment', {
+    p_application_id: id,
+    p_account_id: accountId,
+    p_amount: amount,
+  });
+  if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not record the repayment. Please try again.');
+  if (!data?.received_on) throw new Error('Could not confirm that the repayment was saved.');
+  return data as IpoFriendRepayment;
 }
 
 export async function saveIpoDematAccount(holder: string, nickname: string, designation: IpoDematAccount['designation'], broker: string): Promise<void> {

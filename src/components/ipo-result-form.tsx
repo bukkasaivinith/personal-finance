@@ -6,7 +6,7 @@ import { formatMoney } from '@/lib/finance';
 import { ipoLotPricePaise } from '@/lib/ipo-lot-allocations';
 import { formatDematAccount, saveIpoApplicationResult, type IpoApplication, type IpoApplicationResult } from '@/lib/ipo-portfolio-api';
 
-type ResultKind = 'profit' | 'loss' | 'even' | 'unrecorded' | 'not_allotted';
+type ResultKind = 'profit' | 'loss' | 'not_allotted' | '';
 const rupeeAmount = /^[0-9]{1,12}(\.[0-9]{0,2})?$/;
 
 export function IpoResultForm({ application, onClose, onSaved }: {
@@ -15,7 +15,11 @@ export function IpoResultForm({ application, onClose, onSaved }: {
   onSaved: (result: IpoApplicationResult) => void;
 }) {
   const initial = application.realized_profit_loss;
-  const [kind, setKind] = useState<ResultKind>(application.not_allotted ? 'not_allotted' : initial == null ? 'unrecorded' : initial > 0 ? 'profit' : initial < 0 ? 'loss' : 'even');
+  const [kind, setKind] = useState<ResultKind>(() => {
+    if (application.not_allotted) return 'not_allotted';
+    if (!initial) return '';
+    return initial > 0 ? 'profit' : 'loss';
+  });
   const [amount, setAmount] = useState(initial ? String(Math.abs(initial)) : '');
   const [presentValue, setPresentValue] = useState(application.present_total_value == null ? '' : String(application.present_total_value));
   const [saving, setSaving] = useState(false);
@@ -27,6 +31,7 @@ export function IpoResultForm({ application, onClose, onSaved }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending.current) return;
+    if (!kind) { setError('Choose an IPO result.'); return; }
     const text = amount.trim();
     if (needsAmount && (!rupeeAmount.test(text) || Number(text) <= 0)) {
       setError('Enter an amount greater than zero with up to two decimal places.');
@@ -37,7 +42,7 @@ export function IpoResultForm({ application, onClose, onSaved }: {
       return;
     }
 
-    const result = needsAmount ? Number(text) * (kind === 'loss' ? -1 : 1) : kind === 'even' ? 0 : null;
+    const result = needsAmount ? Number(text) * (kind === 'loss' ? -1 : 1) : null;
     const total = !notAllotted && presentValue ? Number(presentValue) : null;
     pending.current = true;
     setSaving(true);
@@ -59,12 +64,11 @@ export function IpoResultForm({ application, onClose, onSaved }: {
         <p className="modal-description">{application.company} · {formatDematAccount(application.holder, application.demat, application.broker)}</p>
         <div className="form-grid">
           <label className={needsAmount ? undefined : 'full-field'}>Result
-            <Select value={kind} onChange={(event) => { setKind(event.target.value as ResultKind); setError(''); }} disabled={saving}>
-              <option value="unrecorded">No profit or loss recorded</option>
+            <Select aria-label="Result" value={kind} onChange={(event) => { setKind(event.target.value as ResultKind); setError(''); }} disabled={saving}>
+              <option value="" disabled>Choose a result</option>
               <option value="not_allotted">Not allotted</option>
               <option value="profit">Profit</option>
               <option value="loss">Loss</option>
-              <option value="even">Break even</option>
             </Select>
           </label>
           {needsAmount ? <label>Net amount (₹)

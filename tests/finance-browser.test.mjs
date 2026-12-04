@@ -1667,6 +1667,87 @@ test('investment grand totals combine recorded amounts and recover when the IPO 
   await result.getByText('₹142.57', { exact: true }).waitFor();
 });
 
+test('IPO details unlocks the friend repayment checklist when a result is saved', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const accounts = ['Funding bank', 'Receiving bank'].map((name, index) => ({
+    id: 'bank-' + index, name, opening_balance: 1000, opening_balance_date: '2026-01-01',
+    is_liability: false, is_active: true, deleted_at: null,
+  }));
+  const { page } = await newPage(browser, [], undefined, undefined, { accounts, types: [], categories: [], links: [], recurring: [] });
+  const pending = { expected_amount: 200, received_amount: null, received_on: null, account_name: null };
+  const first = { id: 'friend', company_id: 'test-ipo', company: 'Checklist IPO', holder: 'Vishnu', demat: 'Demat',
+    application_date: '2026-11-01', funding_account_name: 'Funding bank', amount: 200, issue_price: 200, lot_size: 1, lots: 1 };
+  const applications = [
+    first,
+    { ...first, id: 'other', holder: 'Rahul', friend_repayment: pending, not_allotted: true },
+    { ...first, id: 'self', holder: 'Personal', not_allotted: true },
+  ];
+  let denied = true;
+  let receipts = 0;
+  await page.route(/\/rest\/v1\/rpc\/(get_ipo_portfolio|save_ipo_portfolio_result|record_ipo_friend_repayment)$/, (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    const json = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
+    const name = new URL(request.url()).pathname.split('/').at(-1);
+    if (name === 'get_ipo_portfolio') return json({ applications, demat_accounts: [], allotment_date_supported: true });
+    const input = request.postDataJSON();
+    assert.equal(input.p_application_id, first.id);
+    if (name === 'save_ipo_portfolio_result') {
+      assert.equal(input.p_not_allotted, true);
+      const result = { not_allotted: true, realized_profit_loss: null, present_total_value: null, invested_amount: null };
+      Object.assign(first, result, { friend_repayment: pending });
+      return json(result);
+    }
+    assert.equal(input.p_account_id, 'bank-1');
+    assert.equal(input.p_amount, 200);
+    if (denied) return json({ code: '42501' }, 403);
+    receipts++;
+    const repayment = { ...pending, received_amount: 200, received_on: '2026-12-04', account_name: 'Receiving bank' };
+    Object.assign(first, { friend_repayment: repayment, can_change: false });
+    return json(repayment);
+  });
+  await page.goto(origin + '/investments/ipo');
+  await signIn(page);
+  const openDetails = () => page.getByRole('button', { name: 'Checklist IPO', exact: true }).click();
+  await openDetails();
+  const checklist = page.getByRole('region', { name: 'Friend repayments' });
+  const mark = checklist.getByRole('checkbox', { name: 'Mark repayment received from Vishnu', exact: true });
+  assert.equal(await mark.count(), 0);
+  assert.equal(await checklist.getByRole('checkbox').count(), 1);
+  await page.getByRole('button', { name: 'Record result', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Result', exact: true }).click();
+  const options = page.getByRole('listbox').getByRole('option');
+  assert.deepEqual(await options.allTextContents(), ['Choose a result', 'Not allotted', 'Profit', 'Loss']);
+  await page.getByRole('option', { name: 'Not allotted', exact: true }).click();
+  await page.getByRole('button', { name: 'Save result', exact: true }).click();
+
+  await mark.click();
+  const form = page.getByRole('dialog', { name: 'Confirm friend repayment' });
+  await form.waitFor();
+  assert.equal(await mark.isChecked(), false);
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await form.waitFor({ state: 'hidden' });
+  await mark.click();
+  await form.getByRole('combobox', { name: 'Receiving account', exact: true }).click();
+  await page.getByRole('option', { name: 'Receiving bank', exact: true }).click();
+  const record = form.getByRole('button', { name: 'Record repayment', exact: true });
+  await record.click();
+  await form.getByRole('alert').waitFor();
+  assert.equal(await mark.isChecked(), false);
+  denied = false;
+  await record.click();
+  await form.waitFor({ state: 'hidden' });
+
+  const received = checklist.getByRole('checkbox', { name: 'Repayment received from Vishnu', exact: true });
+  assert.equal(await received.isChecked(), true);
+  await checklist.getByText(/Receiving bank/).waitFor();
+  assert.equal(await checklist.getByRole('checkbox', { name: 'Mark repayment received from Rahul' }).isChecked(), false);
+  await page.reload();
+  await openDetails();
+  assert.equal(await received.isChecked(), true);
+  assert.equal(receipts, 1);
+});
+
 test('IPO details lets you add another application to the same listing before allotment', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const finance = {
