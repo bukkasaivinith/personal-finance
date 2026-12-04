@@ -819,7 +819,8 @@ function AnalyticsStatement({ rows, total = rows.length, loadMore }: {
         <tbody>{(loadMore ? [...rows, ...additional] : rows.slice(0, end)).map((row) => (
           <tr key={row.id}>
             <td>{formatDate(row.date)}</td><td>{row.name}</td><td>{row.categoryName || '—'}</td><td>{row.kind === 'savings' ? '—' : transactionKindLabels[row.kind]}</td>
-            <td>{statementAccount(row)}</td><td>{analyticsSources[row.source]}</td><td>{formatMoney(row.amount)}</td>
+            <td>{statementAccount(row)}</td><td>{analyticsSources[row.source]}</td>
+            <td className={row.kind === 'income' ? 'positive' : row.kind === 'expense' ? 'negative' : undefined}>{formatMoney(row.amount)}</td>
           </tr>
         ))}</tbody>
       </table>
