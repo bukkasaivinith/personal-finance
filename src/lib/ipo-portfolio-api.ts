@@ -32,6 +32,14 @@ export type PendingIpoRepayment = {
   days_waiting: number | null;
 };
 
+export type IpoFriendBalance = {
+  friend_id: string;
+  holder: string;
+  awaiting_result: number;
+  awaiting_repayment: number;
+  total_outstanding: number;
+};
+
 export type IpoApplication = Partial<IpoApplicationResult> & {
   id: string;
   company_id: string;
@@ -101,6 +109,12 @@ export async function loadPendingIpoRepayments(signal: AbortSignal): Promise<Pen
   const { data, error } = await supabase.rpc('get_pending_ipo_repayments').abortSignal(signal);
   if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not load pending repayments.');
   return data as PendingIpoRepayment[];
+}
+
+export async function loadIpoFriendBalances(signal: AbortSignal): Promise<IpoFriendBalance[]> {
+  const { data, error } = await supabase.rpc('get_ipo_friend_balances').abortSignal(signal);
+  if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not load money with friends.');
+  return data as IpoFriendBalance[];
 }
 
 export async function saveIpoApplications(draft: IpoApplicationDraft, allocations: IpoLotAllocation[], totalLots: number, requestId: string): Promise<void> {

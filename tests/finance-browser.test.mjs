@@ -1735,7 +1735,7 @@ test('IPO details calculates the result from present value and unlocks the frien
   ];
   let denied = true;
   let receipts = 0;
-  await page.route(/\/rest\/v1\/rpc\/(get_ipo_portfolio|get_pending_ipo_repayments|save_ipo_allotment_result|record_ipo_friend_repayment)$/, (route) => {
+  await page.route(/\/rest\/v1\/rpc\/(get_ipo_portfolio|get_pending_ipo_repayments|get_ipo_friend_balances|save_ipo_allotment_result|record_ipo_friend_repayment)$/, (route) => {
     const request = route.request();
     if (request.method() !== 'POST') return route.fallback();
     const json = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
@@ -1746,6 +1746,14 @@ test('IPO details calculates the result from present value and unlocks the frien
       .map((application) => ({
         application_id: application.id, holder: application.holder, company: application.company,
         amount_due: application.friend_repayment.expected_amount, result_recorded_on: '2026-12-02', days_waiting: 2,
+      })));
+    if (name === 'get_ipo_friend_balances') return json(applications
+      .filter((application) => application.id !== 'self' && !application.friend_repayment?.received_on)
+      .map((application) => ({
+        friend_id: application.id, holder: application.holder,
+        awaiting_result: application.friend_repayment ? 0 : application.amount,
+        awaiting_repayment: application.friend_repayment?.expected_amount ?? 0,
+        total_outstanding: application.friend_repayment?.expected_amount ?? application.amount,
       })));
     const input = request.postDataJSON();
     assert.equal(input.p_application_id, first.id);
@@ -1772,6 +1780,15 @@ test('IPO details calculates the result from present value and unlocks the frien
   await reminder.getByText('₹200', { exact: true }).waitFor();
   await reminder.getByRole('link', { name: 'View pending repayments', exact: true }).click();
   await pendingTable.getByText('Rahul', { exact: true }).waitFor();
+  await main.getByRole('link', { name: 'Back to portfolio', exact: true }).click();
+  const openFriendBalances = () => main.getByRole('link', { name: 'Money with friends', exact: true }).click();
+  const friendTable = page.getByRole('table', { name: 'Outstanding by friend' });
+  await openFriendBalances();
+  await waitForHeading(page, 'Money with friends');
+  const vishnuBalance = friendTable.getByRole('row').filter({ hasText: 'Vishnu' });
+  await vishnuBalance.waitFor();
+  assert.deepEqual(await vishnuBalance.getByRole('cell').allTextContents(), ['Vishnu', '₹200', '₹0', '₹200']);
+  assert.equal(await friendTable.getByText('Personal', { exact: true }).count(), 0);
   await main.getByRole('link', { name: 'Back to portfolio', exact: true }).click();
   const openDetails = () => page.getByRole('button', { name: /^Checklist IPO\b/ }).click();
   await openDetails();
@@ -1805,6 +1822,10 @@ test('IPO details calculates the result from present value and unlocks the frien
   await saveResult.click();
   await page.getByRole('cell').getByText('Profit ₹40', { exact: true }).waitFor();
 
+  await openFriendBalances();
+  await vishnuBalance.waitFor();
+  assert.deepEqual(await vishnuBalance.getByRole('cell').allTextContents(), ['Vishnu', '₹0', '₹240', '₹240']);
+  await main.getByRole('link', { name: 'Back to portfolio', exact: true }).click();
   await main.getByRole('link', { name: 'Pending repayments', exact: true }).click();
   await waitForHeading(page, 'Pending repayments');
   const vishnu = pendingTable.getByRole('row').filter({ hasText: 'Vishnu' });
@@ -1846,6 +1867,10 @@ test('IPO details calculates the result from present value and unlocks the frien
   await page.getByRole('cell').getByText('Profit ₹40', { exact: true }).waitFor();
   assert.equal(await reminder.count(), 0);
   assert.equal(await received.isChecked(), true);
+  await openFriendBalances();
+  await friendTable.getByText('Rahul', { exact: true }).waitFor();
+  assert.equal(await vishnuBalance.count(), 0);
+  await main.getByRole('link', { name: 'Back to portfolio', exact: true }).click();
   await main.getByRole('link', { name: 'Pending repayments', exact: true }).click();
   await pendingTable.getByText('Rahul', { exact: true }).waitFor();
   assert.equal(await pendingTable.getByText('Vishnu', { exact: true }).count(), 0);

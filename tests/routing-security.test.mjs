@@ -21,6 +21,7 @@ test('the route map covers every page with a distinct exact URL', () => {
     overview: '/', transactions: '/transactions', accounts: '/accounts', savings: '/savings',
     analytics: '/analytics', goals: '/goals', recurring: '/recurring', investments: '/investments',
     'ipo-portfolio': '/investments/ipo', 'ipo-demats': '/investments/ipo/demats', 'ipo-repayments': '/investments/ipo/repayments',
+    'ipo-friend-balances': '/investments/ipo/friends',
     habits: '/habits', 'habit-new': '/habits/new', 'habit-progress': '/habits/progress', 'habit-updates': '/habits/daily',
     athlete: '/athlete-hub', 'athlete-activity': '/athlete-hub/activities/:activityId', setup: '/setup', settings: '/settings',
   });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Building2, ChevronRight, FileText, Hourglass, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
+import { ArrowLeft, Building2, ChevronRight, FileText, HandCoins, Hourglass, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
 import { Link } from 'react-router';
 import { AddIpoForm } from '@/components/add-ipo-form';
 import { DatePicker } from '@/components/date-picker';
@@ -234,6 +234,7 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
             {navigation}
             <button type="button" className="secondary-button" onClick={onManageDemats}><Users size={15} /> Demat account holders</button>
             <Link className="secondary-button" to={viewPaths['ipo-repayments']}><Hourglass size={15} aria-hidden="true" /> Pending repayments</Link>
+            <Link className="secondary-button" to={viewPaths['ipo-friend-balances']}><HandCoins size={15} aria-hidden="true" /> Money with friends</Link>
             <div className="ipo-range-controls">
               {period === 'custom' ? <>
                 <DatePicker label="Applied from" value={custom.from} max={custom.to} onChange={(from) => setCustom((current) => ({ ...current, from }))} />

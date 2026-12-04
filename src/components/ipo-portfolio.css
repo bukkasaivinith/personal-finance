@@ -43,6 +43,19 @@
   flex-shrink: 0;
 }
 
+.table-scroll.ipo-friend-balances table {
+  min-width: 0;
+}
+
+.ipo-friend-balances th.amount-column {
+  text-align: right;
+  white-space: normal;
+}
+
+.ipo-friend-balances td:first-child {
+  overflow-wrap: anywhere;
+}
+
 .account-list.ipo-repayment-reminder-list {
   list-style: none;
   max-height: min(48vh, 22rem);

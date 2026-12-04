@@ -37,6 +37,7 @@ const SavingsView = lazy(() => import('@/components/savings-view').then((module)
 const InvestmentsView = lazy(() => import('@/components/investments-view').then((module) => ({ default: module.InvestmentsView })));
 const IpoPortfolio = lazy(() => import('@/components/ipo-portfolio').then((module) => ({ default: module.IpoPortfolio })));
 const IpoPendingRepayments = lazy(() => import('@/components/ipo-pending-repayments').then((module) => ({ default: module.IpoPendingRepayments })));
+const IpoFriendBalances = lazy(() => import('@/components/ipo-friend-balances').then((module) => ({ default: module.IpoFriendBalances })));
 const AthleteHub = lazy(() => import('@/components/athlete-hub').then((module) => ({ default: module.AthleteHub })));
 const AthletePreferencesButton = lazy(() => import('@/components/athlete-hub').then((module) => ({ default: module.AthletePreferencesButton })));
 const AthleteActivityPage = lazy(() => import('@/components/athlete-activity-page').then((module) => ({ default: module.AthleteActivityPage })));
@@ -66,13 +67,13 @@ export default function App() {
   const activeView = currentRoute.id as View;
   const isIpoApplicationPage = activeView === 'ipo-portfolio';
   const isIpoDemats = activeView === 'ipo-demats';
-  const isIpoRepayments = activeView === 'ipo-repayments';
+  const isIpoSummary = activeView === 'ipo-repayments' || activeView === 'ipo-friend-balances';
   const activeOwnerId = profile?.id ?? null;
   const scope = activeView === 'overview' ? 'dashboard' : activeView === 'accounts' ? 'ledger' : activeView === 'transactions' || activeView === 'analytics' || activeView === 'investments' || activeView === 'recurring' || activeView === 'setup' ? activeView : 'forms';
   const isAthletePage = activeView === 'athlete' || activeView === 'athlete-activity';
   const isFinancePage = workspaceNavigation.some((item) => item.id === activeView);
   const isHabitPage = habitNavigation.some((item) => item.id === activeView);
-  const needsForms = !isHabitPage && !isAthletePage && activeView !== 'savings' && !isIpoDemats && !isIpoRepayments && activeView !== 'main-dashboard';
+  const needsForms = !isHabitPage && !isAthletePage && activeView !== 'savings' && !isIpoDemats && !isIpoSummary && activeView !== 'main-dashboard';
   const { data: financeData, loadError, refresh, invalidate } = useFinanceData(needsForms ? activeOwnerId : null, scope);
   const data = financeData ?? emptyFinance;
   const { accounts, transactions, categories, standardTypes, recurringEntries, investments, investmentTypes } = data;
@@ -82,7 +83,7 @@ export default function App() {
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const primaryView = isFinancePage ? 'overview'
-    : isHabitPage ? 'habits' : isIpoApplicationPage || isIpoDemats || isIpoRepayments ? 'investments' : activeView === 'athlete-activity' ? 'athlete' : activeView;
+    : isHabitPage ? 'habits' : isIpoApplicationPage || isIpoDemats || isIpoSummary ? 'investments' : activeView === 'athlete-activity' ? 'athlete' : activeView;
   const currentPage = activeView === 'athlete'
     ? athleteTabPath(readAthleteTab(new URLSearchParams(search).get('tab')))
     : activeView === 'athlete-activity' ? athleteActivitiesPath : viewPaths[activeView];
@@ -378,6 +379,8 @@ export default function App() {
         return <InvestmentsView key={activeOwnerId} investments={investments} investmentTypes={investmentTypes} accounts={accounts} actions={actions} onNotify={showToast} navigation={investmentNavigation} />;
       case 'ipo-repayments':
         return <IpoPendingRepayments key={activeOwnerId} />;
+      case 'ipo-friend-balances':
+        return <IpoFriendBalances key={activeOwnerId} />;
       case 'ipo-portfolio':
       case 'ipo-demats':
         return (
@@ -508,7 +511,7 @@ export default function App() {
             <div className="eyebrow">{pageCopy[activeView].eyebrow}</div>
             <h1>{pageCopy[activeView].title}</h1>
           </div>
-          {activeView !== 'transactions' && activeView !== 'main-dashboard' && !isHabitPage && !isAthletePage && !isIpoRepayments && activeView !== 'savings' ? (
+          {activeView !== 'transactions' && activeView !== 'main-dashboard' && !isHabitPage && !isAthletePage && !isIpoSummary && activeView !== 'savings' ? (
             <div className="top-actions">
               <button className={`primary-button header-action${isIpoApplicationPage ? ' ipo-header-action' : ''}`} type="button" onClick={() => setModal(isIpoApplicationPage ? 'ipo' : isIpoDemats ? 'ipo-demat' : 'transaction')}>
                 <span className="header-action-icon" aria-hidden="true">
