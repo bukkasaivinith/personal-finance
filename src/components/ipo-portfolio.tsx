@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Building2, ChevronRight, FileText, HandCoins, Hourglass, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
 import { Link } from 'react-router';
 import { AddIpoForm } from '@/components/add-ipo-form';
-import { IpoAllotmentCheck } from '@/components/ipo-allotment-check';
 import { DatePicker } from '@/components/date-picker';
 import { IpoDematAccounts } from '@/components/ipo-demat-accounts';
 import { IpoRepaymentReminder } from '@/components/ipo-pending-repayments';
@@ -23,7 +22,7 @@ function ProfitLoss({ value }: { value: number }) {
   return <span className={`ipo-profit-loss ${tone}`}>{label} {formatMoney(Math.abs(value))}</span>;
 }
 
-function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, onBack, onEdit, onDelete, onCheck, onRecordResult, onReceive }: {
+function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, onBack, onEdit, onDelete, onRecordResult, onReceive }: {
   title: string;
   applications: IpoApplication[];
   deleting: string;
@@ -32,7 +31,6 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
   onBack: () => void;
   onEdit: (application: IpoApplication) => void;
   onDelete: (application: IpoApplication) => void;
-  onCheck: (application: IpoApplication) => void;
   onRecordResult: (application: IpoApplication) => void;
   onReceive: (application: IpoApplication) => void;
 }) {
@@ -86,11 +84,8 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
                     {resultPaise != null ? <div className="ipo-application-detail"><ProfitLoss value={resultPaise / 100} /></div> : null}
                     {application.present_total_value != null ? <div className="ipo-application-detail">{formatMoney(application.present_total_value)} present value</div> : null}
                     {application.invested_amount != null ? <div className="ipo-application-detail">{formatMoney(application.invested_amount)} invested</div> : null}
-                    {!hasResult && application.invested_amount == null ? 'Pending' : null}
-                  </>}
-                    <div><button type="button" className="text-button" disabled={Boolean(deleting)} onClick={() => onCheck(application)}
-                      aria-label={`Check allotment for ${holder} in ${application.company}`}>Check allotment</button></div>
-                  </td>
+                    {!hasResult && application.invested_amount == null ? '—' : null}
+                  </>}</td>
                   <td>
                     {application.can_change === false ? <span className="ipo-application-detail">Linked activity</span> : (
                       <div className="ipo-application-actions">
@@ -159,7 +154,6 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
   const [editing, setEditing] = useState<IpoApplication>();
   const [addingTo, setAddingTo] = useState<IpoApplication>();
   const [recordingResult, setRecordingResult] = useState<IpoApplication>();
-  const [checking, setChecking] = useState<IpoApplication>();
   const [receivingFrom, setReceivingFrom] = useState<IpoApplication>();
   const [deleting, setDeleting] = useState('');
   const deletionPending = useRef(false);
@@ -272,7 +266,7 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
         <IpoApplicationDetails title={activeDetails.label} applications={selectedApplications} deleting={deleting}
           canAdd={data.add_application_supported === true} onAdd={(application) => { setActionError(''); setAddingTo(application); }}
           onBack={clearDetails} onEdit={(application) => { setActionError(''); setEditing(application); }} onDelete={(application) => void remove(application)}
-          onCheck={setChecking} onRecordResult={setRecordingResult} onReceive={setReceivingFrom} />
+          onRecordResult={setRecordingResult} onReceive={setReceivingFrom} />
       ) : (
         <>
           <div className="metrics-grid ipo-portfolio-metrics">
@@ -314,9 +308,6 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
           allotmentDateSupported={data.allotment_date_supported === true}
           demats={data.demat_accounts} onManageDemats={() => { closeForm(); onManageDemats(); }} onClose={closeForm} onSave={saved} />
       ) : null}
-      {checking && section === 'portfolio' ? <IpoAllotmentCheck key={checking.id} application={checking}
-        activeDematId={data?.demat_accounts.find((account) => account.id === checking.demat_account_id)?.id}
-        onClose={() => setChecking(undefined)} onRecord={() => { setChecking(undefined); setRecordingResult(checking); }} /> : null}
       {recordingResult && section === 'portfolio' ? (
         <IpoResultForm key={recordingResult.id} application={recordingResult} onClose={() => setRecordingResult(undefined)} onSaved={(result) => {
           onBalanceChanged();
@@ -339,7 +330,7 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
             onNotify('IPO repayment recorded.');
           }} />
       ) : null}
-      {section === 'portfolio' && sessionId && !adding && !editing && !addingTo && !recordingResult && !receivingFrom && !checking
+      {section === 'portfolio' && sessionId && !adding && !editing && !addingTo && !recordingResult && !receivingFrom
         ? <IpoRepaymentReminder sessionId={sessionId} /> : null}
     </>
   );

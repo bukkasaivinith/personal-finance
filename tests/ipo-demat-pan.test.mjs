@@ -7,6 +7,7 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
 const directory = new URL('../supabase/migrations/', import.meta.url);
 const splitMigration = '20261129190000_separate_finance_and_investment_schemas.sql';
+const removeLookupMigration = '20261206120000_remove_ipo_allotment_lookup.sql';
 
 test('demat PAN storage and owner access through the production RPCs', async (t) => {
   const migrations = (await readdir(directory)).filter(name => name.endsWith('.sql')).sort();
@@ -30,6 +31,7 @@ test('demat PAN storage and owner access through the production RPCs', async (t)
       `);
       await db.query('INSERT INTO auth.users (id,email) VALUES($1,$2)', [randomUUID(), 'bukkasaivinith@gmail.com']);
       for (const name of migrations) {
+        if (name === removeLookupMigration) continue;
         if (schema === 'public' && name === splitMigration) continue;
         await db.exec(await readFile(new URL(name, directory), 'utf8'));
       }
@@ -121,6 +123,15 @@ test('demat PAN storage and owner access through the production RPCs', async (t)
       assert.equal(await scalar('SELECT count(*)::int FROM app_security.ipo_demat_pans WHERE demat_id=$1',[account]),0);
       await login(owner);
       await save(legacy,'Saved without PAN',first);
+      await db.exec('RESET ROLE');
+      await db.exec(await readFile(new URL(removeLookupMigration, directory), 'utf8'));
+      await login(owner);
+      assert.equal(await status(legacy),true);
+      await assert.rejects(reveal(legacy), {code:'42883'});
+      await save(legacy,'Saved without PAN',null,true);
+      assert.equal(await status(legacy),false);
+      await save(legacy,'Saved without PAN',second);
+      assert.equal(await status(legacy),true);
       await db.exec('RESET ROLE');
       await db.query('UPDATE public.profiles SET deleted_at=now() WHERE id=$1',[owner]);
       assert.equal(await scalar('SELECT count(*)::int FROM app_security.ipo_demat_pans WHERE user_id=$1',[owner]),0);

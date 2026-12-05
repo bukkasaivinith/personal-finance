@@ -168,16 +168,6 @@ export async function getIpoDematPanStatus(id: string, signal?: AbortSignal): Pr
   return data;
 }
 
-// Only request the full identifier after the user explicitly asks to see it.
-export async function revealIpoDematPan(id: string, signal?: AbortSignal): Promise<string | null> {
-  const request = supabase.rpc('reveal_ipo_demat_pan', { p_demat_id: id });
-  const { data, error } = await (signal ? request.abortSignal(signal) : request);
-  if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not retrieve the saved PAN.');
-  if (data === null) return null;
-  if (typeof data !== 'string' || !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(data)) throw new Error('Could not read the saved PAN.');
-  return data;
-}
-
 export async function saveIpoDematAccount(id: string | null, holder: string, nickname: string, designation: IpoDematAccount['designation'], broker: string, pan: string | null, removePan: boolean): Promise<void> {
   const { data, error } = await supabase.rpc('save_ipo_demat_with_pan', {
     p_demat_id: id, p_holder_name: holder, p_nickname: nickname, p_designation: designation, p_broker: broker,
