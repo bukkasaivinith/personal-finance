@@ -15,13 +15,6 @@ export type CurrentFinanceProfile = {
 };
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export class AuthEmailRateLimitError extends Error {
-  constructor() {
-    super('Confirmation emails are temporarily limited. Wait up to one hour, then submit this form once.');
-    this.name = 'AuthEmailRateLimitError';
-  }
-}
-
 export function isValidEmail(value: string): boolean {
   return value.length <= 254 && EMAIL_PATTERN.test(value);
 }
@@ -63,9 +56,25 @@ export async function createAccount(email: string, password: string, firstName: 
   if (!error) {
     return Boolean(data.session);
   }
-  if (error.status === 429) throw new AuthEmailRateLimitError();
-  if (error.message.toLowerCase().includes('password')) throw new Error('Choose a stronger password with at least 12 characters.');
-  throw new Error('We could not create that account. Please check your details and try again.');
+  switch (error.code) {
+    case 'signup_disabled':
+    case 'email_provider_disabled':
+      throw new Error('Email sign-up is currently disabled. Contact the website administrator.');
+    case 'email_address_not_authorized':
+      throw new Error('The sign-up email service is restricted. Contact the website administrator.');
+    case 'over_email_send_rate_limit':
+      throw new Error('Confirmation emails are temporarily limited. Wait up to one hour, then try again.');
+    case 'email_address_invalid':
+      throw new Error('Use a valid email address that can receive messages.');
+    case 'weak_password':
+      throw new Error('Choose a stronger password with at least 12 characters.');
+    default:
+      if (error.status === 429) throw new Error('Too many sign-up attempts. Wait a few minutes and try again.');
+      if (!error.status || error.status >= 500) {
+        throw new Error('The sign-up service is unavailable. Try again later or contact the website administrator.');
+      }
+      throw new Error('We could not create that account. Check your details, or sign in if you already have an account.');
+  }
 }
 
 export async function loadCurrentFinanceProfile(): Promise<CurrentFinanceProfile> {

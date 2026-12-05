@@ -1588,6 +1588,27 @@ test('matching passwords open a new private workspace without email confirmation
   assert.equal(await createAccount.isDisabled(), true);
   await confirmPassword.fill('fixture-password-do-not-use');
   assert.equal(await page.getByText('The passwords do not match.').count(), 0);
+  const signupEndpoint = (url) => url.origin === api && url.pathname === '/auth/v1/signup';
+  for (const [code, status, message] of [
+    ['signup_disabled', 422, 'Email sign-up is currently disabled.'],
+    ['email_address_not_authorized', 403, 'The sign-up email service is restricted.'],
+    ['over_email_send_rate_limit', 429, 'Confirmation emails are temporarily limited.'],
+    ['over_request_rate_limit', 429, 'Too many sign-up attempts.'],
+    ['unexpected_failure', 500, 'The sign-up service is unavailable.'],
+  ]) {
+    await page.route(signupEndpoint, (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      return route.fulfill({
+        status, json: { code, msg: 'PRIVATE_SIGNUP_DIAGNOSTIC' },
+        headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-supabase-api-version',
+          'x-supabase-api-version': '2024-01-01' },
+      });
+    });
+    await createAccount.click();
+    await page.getByRole('alert').getByText(message, { exact: false }).waitFor({ timeout: 5000 });
+    assert.equal(await page.getByText('PRIVATE_SIGNUP_DIAGNOSTIC').count(), 0);
+    await page.unroute(signupEndpoint);
+  }
   const signupRequest = page.waitForRequest((request) => request.url().startsWith(api + '/auth/v1/signup') && request.method() === 'POST');
   await createAccount.click();
   const signup = await signupRequest;
