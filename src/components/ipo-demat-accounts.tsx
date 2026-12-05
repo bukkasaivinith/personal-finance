@@ -1,8 +1,8 @@
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Pencil, Trash2, Users } from 'lucide-react';
 import { Select } from '@/components/select';
 import { EmptyPanel, ModalShell } from '@/components/ui';
-import { formatDematAccount, removeIpoDematAccount, saveIpoDematAccount, updateIpoDematAccount, type IpoDematAccount } from '@/lib/ipo-portfolio-api';
+import { formatDematAccount, getIpoDematPanStatus, removeIpoDematAccount, saveIpoDematAccount, type IpoDematAccount } from '@/lib/ipo-portfolio-api';
 
 function BrokerAppField({ value, savedApps, disabled, onChange }: {
   value: string;
@@ -90,9 +90,36 @@ function DematAccountForm({ account, savedApps, ownerName, onClose, onSave }: {
   const [holder, setHolder] = useState(account?.holder ?? '');
   const [nickname, setNickname] = useState(account?.demat === 'Demat' ? '' : account?.demat ?? '');
   const [broker, setBroker] = useState(account?.broker ?? '');
+  const [pan, setPan] = useState('');
+  const [panStatus, setPanStatus] = useState<'loading' | 'saved' | 'empty' | 'error'>(account ? 'loading' : 'empty');
+  const [panAction, setPanAction] = useState<'keep' | 'replace' | 'remove'>('keep');
+  const [panLoadError, setPanLoadError] = useState('');
+  const [panAttempt, setPanAttempt] = useState(0);
+  const panHintId = useId();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const inFlight = useRef(false);
+
+  const dematId = account?.id;
+  useEffect(() => {
+    if (!dematId) return;
+    const controller = new AbortController();
+    setPanStatus('loading');
+    void getIpoDematPanStatus(dematId, controller.signal).then((saved) => {
+      if (!controller.signal.aborted) setPanStatus(saved ? 'saved' : 'empty');
+    }).catch((caught) => {
+      if (controller.signal.aborted) return;
+      setPanStatus('error');
+      setPanLoadError(caught instanceof Error ? caught.message : 'Could not check whether a PAN is saved.');
+    });
+    return () => controller.abort();
+  }, [dematId, panAttempt]);
+
+  function keepPan() {
+    setPan('');
+    setPanAction('keep');
+    setError('');
+  }
 
   function close() {
     if (!inFlight.current) onClose();
@@ -103,14 +130,19 @@ function DematAccountForm({ account, savedApps, ownerName, onClose, onSave }: {
     if (inFlight.current) return;
     const name = holder.trim();
     if (!name) return setError('Enter the account holder name.');
+    const replacement = pan.trim().toUpperCase();
+    if ((replacement || panAction === 'replace') && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(replacement)) {
+      return setError('Enter a PAN with five letters, four digits and a final letter.');
+    }
     inFlight.current = true;
     setSaving(true);
     setError('');
     try {
       const app = broker.trim();
       const appName = savedApps.find((saved) => saved.toLocaleLowerCase() === app.toLocaleLowerCase()) ?? app;
-      if (account) await updateIpoDematAccount(account.id, name, nickname.trim(), designation, appName);
-      else await saveIpoDematAccount(name, nickname.trim(), designation, appName);
+      await saveIpoDematAccount(account?.id ?? null, name, nickname.trim(), designation, appName,
+        replacement || null, panAction === 'remove');
+      setPan('');
       onSave();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save the demat account.');
@@ -141,6 +173,34 @@ function DematAccountForm({ account, savedApps, ownerName, onClose, onSave }: {
             <input maxLength={80} value={nickname} placeholder="e.g. Primary demat" onChange={(event) => setNickname(event.target.value)} disabled={saving} />
           </label>
           <BrokerAppField value={broker} savedApps={savedApps} onChange={setBroker} disabled={saving} />
+          {panStatus === 'empty' || panAction === 'replace' ? (
+            <div className="full-field">
+              <label>{panAction === 'replace' ? 'New PAN' : 'PAN (optional)'}
+                <input type="password" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+                  maxLength={10} aria-describedby={panHintId} value={pan} disabled={saving}
+                  onChange={(event) => setPan(event.target.value.toUpperCase())} />
+              </label>
+              <small id={panHintId} className="form-hint">
+                Use the account holder’s PAN. Only save another person’s PAN with their permission.
+              </small>
+              {panAction === 'replace' ? <button type="button" className="text-button" disabled={saving} onClick={keepPan}>Keep saved PAN</button> : null}
+            </div>
+          ) : panStatus === 'saved' ? (
+            <div className="full-field">
+              <p className="form-hint" role="status">{panAction === 'remove' ? 'Saving changes will remove the PAN from this account.' : 'PAN saved · hidden'}</p>
+              <div className="account-actions">
+                {panAction === 'remove' ? <button type="button" className="text-button" disabled={saving} onClick={keepPan}>Keep saved PAN</button> : <>
+                  <button type="button" className="text-button" disabled={saving} onClick={() => setPanAction('replace')}>Replace PAN</button>
+                  <button type="button" className="ghost-button danger" disabled={saving} onClick={() => setPanAction('remove')}>Remove PAN</button>
+                </>}
+              </div>
+            </div>
+          ) : (
+            <div className="full-field">
+              <p className="form-hint" role="status">{panStatus === 'loading' ? 'Checking saved PAN…' : panLoadError}</p>
+              {panStatus === 'error' ? <button type="button" className="text-button" disabled={saving} onClick={() => setPanAttempt((count) => count + 1)}>Retry PAN check</button> : null}
+            </div>
+          )}
         </div>
         {account ? <p className="form-hint">Changing the holder name or type updates all demat accounts for this holder.</p> : null}
         {error ? <p className="form-error" role="alert">{error}</p> : null}

@@ -160,18 +160,31 @@ export async function recordIpoFriendRepayment(id: string, accountId: string, am
   return data as IpoFriendRepayment;
 }
 
-export async function saveIpoDematAccount(holder: string, nickname: string, designation: IpoDematAccount['designation'], broker: string): Promise<void> {
-  const { error } = await supabase.rpc('save_ipo_demat_account', {
-    p_holder_name: holder, p_nickname: nickname, p_designation: designation, p_broker: broker,
-  });
-  if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not complete the IPO request. Please try again.');
+export async function getIpoDematPanStatus(id: string, signal?: AbortSignal): Promise<boolean> {
+  const request = supabase.rpc('get_ipo_demat_pan_status', { p_demat_id: id });
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
+  if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not check whether a PAN is saved.');
+  if (typeof data !== 'boolean') throw new Error('Could not confirm whether a PAN is saved.');
+  return data;
 }
 
-export async function updateIpoDematAccount(id: string, holder: string, nickname: string, designation: IpoDematAccount['designation'], broker: string): Promise<void> {
-  const { error } = await supabase.rpc('update_ipo_demat_account', {
+// Only request the full identifier after the user explicitly asks to see it.
+export async function revealIpoDematPan(id: string, signal?: AbortSignal): Promise<string | null> {
+  const request = supabase.rpc('reveal_ipo_demat_pan', { p_demat_id: id });
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
+  if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not retrieve the saved PAN.');
+  if (data === null) return null;
+  if (typeof data !== 'string' || !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(data)) throw new Error('Could not read the saved PAN.');
+  return data;
+}
+
+export async function saveIpoDematAccount(id: string | null, holder: string, nickname: string, designation: IpoDematAccount['designation'], broker: string, pan: string | null, removePan: boolean): Promise<void> {
+  const { data, error } = await supabase.rpc('save_ipo_demat_with_pan', {
     p_demat_id: id, p_holder_name: holder, p_nickname: nickname, p_designation: designation, p_broker: broker,
+    p_pan: pan, p_remove_pan: removePan,
   });
   if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not complete the IPO request. Please try again.');
+  if (!data || (id && data !== id)) throw new Error('Could not confirm that the demat account was saved.');
 }
 
 export async function removeIpoDematAccount(id: string): Promise<void> {

@@ -111,6 +111,33 @@
   white-space: nowrap;
 }
 
+.ipo-lookup-account {
+  color: var(--muted);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ipo-lookup-account strong {
+  color: var(--ink);
+}
+
+.ipo-lookup-pan {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.ipo-pan-value {
+  font-family: monospace;
+  user-select: all;
+}
+
+.ipo-lookup-link {
+  justify-self: start;
+  text-decoration: none;
+}
+
 .modal-backdrop:has(.ipo-application-modal) {
   align-items: center;
   overflow: hidden;

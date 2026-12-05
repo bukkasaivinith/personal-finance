@@ -1880,6 +1880,85 @@ test('IPO details calculates the result from present value and unlocks the frien
   assert.equal(receipts, 1);
 });
 
+test('demat PAN can be added, kept, replaced and removed without fetching the full PAN on edit', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page } = await newPage(browser);
+  const id = 'd0000000-0000-4000-8000-000000000001';
+  const demats = [];
+  let savedPan = null;
+  let rejectWrite = false;
+  let writes = 0;
+  let reveals = 0;
+  await page.route((url) => url.origin === api && /\/rpc\/(?:get_ipo_portfolio|get_ipo_demat_pan_status|save_ipo_demat_with_pan|reveal_ipo_demat_pan)$/.test(url.pathname), (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const name = new URL(route.request().url()).pathname.split('/').pop();
+    const json = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
+    if (name === 'get_ipo_portfolio') return json({ applications: [], demat_accounts: demats });
+    if (name === 'get_ipo_demat_pan_status') return json(Boolean(savedPan));
+    if (name === 'reveal_ipo_demat_pan') {
+      reveals++;
+      return json(null);
+    }
+    writes++;
+    if (rejectWrite) return json({ code: '42501', message: 'Permission denied' }, 403);
+    const args = route.request().postDataJSON();
+    assert.equal(args.p_demat_id, demats.length ? id : null);
+    if (args.p_pan !== null) savedPan = args.p_pan;
+    if (args.p_remove_pan) savedPan = null;
+    demats.splice(0, demats.length, { id, holder: args.p_holder_name, demat: 'Demat', broker: '', designation: 'friend' });
+    return json(id);
+  });
+
+  await page.goto(origin + '/investments/ipo/demats');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Add new account', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const edit = page.getByRole('button', { name: 'Edit Test holder' });
+  await dialog.getByLabel('Account holder name').fill('Test holder');
+  const input = dialog.getByLabel('PAN (optional)');
+  assert.equal(await input.getAttribute('type'), 'password');
+  await input.fill('bad');
+  await dialog.getByRole('button', { name: 'Save account' }).click();
+  await dialog.getByRole('alert').getByText(/five letters/).waitFor();
+  assert.equal(writes, 0);
+  await input.fill('zzzzz0000z');
+  await dialog.getByRole('button', { name: 'Save account' }).click();
+  await edit.waitFor();
+  assert.equal(savedPan, 'ZZZZZ0000Z');
+
+  await page.reload();
+  await edit.click();
+  await dialog.getByText('PAN saved · hidden').waitFor();
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(savedPan, 'ZZZZZ0000Z');
+  await edit.click();
+  await dialog.getByRole('button', { name: 'Replace PAN' }).click();
+  await dialog.getByLabel('New PAN').fill('ZZZZZ0001Z');
+  rejectWrite = true;
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await dialog.getByRole('alert').waitFor();
+  assert.equal(savedPan, 'ZZZZZ0000Z');
+  rejectWrite = false;
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(savedPan, 'ZZZZZ0001Z');
+
+  await edit.click();
+  await dialog.getByRole('button', { name: 'Remove PAN' }).click();
+  await dialog.getByRole('button', { name: 'Keep saved PAN' }).click();
+  await dialog.getByRole('button', { name: 'Remove PAN' }).click();
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(savedPan, null);
+  await page.reload();
+  await edit.click();
+  await dialog.getByLabel('PAN (optional)').waitFor();
+  assert.equal(reveals, 0);
+  const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+  assert.doesNotMatch(stored, /ZZZZZ000[01]Z/i);
+});
+
 test('IPO details lets you add another application to the same listing before allotment', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const finance = {
@@ -1935,6 +2014,66 @@ test('IPO details lets you add another application to the same listing before al
   await page.reload();
   await openCompany.click();
   await page.getByRole('cell', { name: 'Second holder', exact: true }).waitFor();
+});
+
+test('IPO allotment check keeps applicant data private and records only a user-confirmed result', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page } = await newPage(browser);
+  const examplePan = 'ABCDE1234F';
+  const application = { id: 'application', company_id: 'company', company: 'Fixture Issue', application_date: '2026-11-01',
+    allotment_date: '2026-11-08', listing_date: null, holder: 'Fixture holder', demat: 'Primary', demat_account_id: 'demat',
+    issue_price: 100, lot_size: 2, lots: 1, amount: 200 };
+  const demat = { id: 'demat', holder: application.holder, demat: 'Primary', designation: 'self' };
+  const revealCalls = [], resultCalls = [];
+  await page.route((url) => url.origin === api && /\/rpc\/(get_ipo_portfolio|reveal_ipo_demat_pan|save_ipo_allotment_result)$/.test(url.pathname), (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const rpc = new URL(route.request().url()).pathname.split('/').pop();
+    let value;
+    if (rpc === 'get_ipo_portfolio') value = { applications: [application], demat_accounts: [demat] };
+    if (rpc === 'reveal_ipo_demat_pan') { revealCalls.push(route.request().postDataJSON()); value = examplePan; }
+    if (rpc === 'save_ipo_allotment_result') {
+      resultCalls.push(route.request().postDataJSON());
+      value = { realized_profit_loss: null, invested_amount: null, present_total_value: null, not_allotted: true };
+      Object.assign(application, value);
+    }
+    return route.fulfill({ json: value, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto(origin + '/investments/ipo');
+  await signIn(page);
+  const company = page.getByRole('button', { name: 'Fixture Issue', exact: true });
+  await company.click();
+  const check = page.getByRole('button', { name: 'Check allotment for Fixture holder / Primary in Fixture Issue' });
+  const dialog = page.getByRole('dialog', { name: 'Check allotment' });
+  await check.click();
+  await dialog.getByText('Fixture Issue', { exact: true }).waitFor();
+  assert.deepEqual(revealCalls, []);
+  assert.equal(await dialog.getByText(examplePan).count(), 0);
+  await dialog.getByRole('button', { name: 'Show saved PAN' }).click();
+  await dialog.getByText(examplePan).waitFor();
+  assert.deepEqual(revealCalls, [{ p_demat_id: demat.id }]);
+  await dialog.getByRole('button', { name: 'Hide PAN' }).click();
+  assert.equal(await dialog.getByText(examplePan).count(), 0);
+  await dialog.getByRole('combobox', { name: 'Official lookup site' }).click();
+  await page.getByRole('option', { name: 'MUFG Intime' }).click();
+  const link = dialog.getByRole('link', { name: /Open MUFG Intime/ });
+  assert.equal(await link.getAttribute('href'), 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html');
+  assert.match(await link.getAttribute('rel'), /noreferrer/);
+  assert.equal(await link.getAttribute('target'), '_blank');
+  await dialog.getByRole('button', { name: 'Close lookup' }).click();
+  assert.deepEqual(resultCalls, []);
+  await check.click();
+  await dialog.getByRole('button', { name: 'Record verified result' }).click();
+  const result = page.getByRole('dialog', { name: 'Record IPO result' });
+  await result.getByRole('combobox', { name: 'Result', exact: true }).click();
+  await page.getByRole('option', { name: 'Not allotted', exact: true }).click();
+  assert.deepEqual(resultCalls, []);
+  await result.getByRole('button', { name: 'Save result' }).click();
+  await page.getByText('Not allotted', { exact: true }).waitFor();
+  assert.deepEqual(resultCalls, [{ p_application_id: application.id, p_allotted: false, p_present_total_value: null }]);
+  await page.reload();
+  await company.click();
+  await page.getByText('Not allotted', { exact: true }).waitFor();
+  assert.equal(await page.getByText(examplePan).count(), 0);
 });
 
 test('Accounts shows available funds after deducting the IPO commitment from its funding account', { timeout: 120000 }, async (t) => {
