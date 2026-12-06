@@ -52,6 +52,7 @@ The build intentionally stops if either required environment variable is missing
 
 1. Apply [20261206150000_remove_demat_pan_storage.sql](supabase/migrations/20261206150000_remove_demat_pan_storage.sql) in the production Supabase SQL Editor. This removes PAN storage and its dedicated Vault key from the live database. Demat accounts and IPO history are preserved.
 2. Apply [20261206160000_allow_ipo_result_corrections.sql](supabase/migrations/20261206160000_allow_ipo_result_corrections.sql) before deploying the frontend. In IPO details, test a result correction on or before its listing date, and verify any recorded friend repayment still appears with the original amount received.
+3. Apply [20261206170000_manage_repaid_ipo_applications.sql](supabase/migrations/20261206170000_manage_repaid_ipo_applications.sql) to enable Edit and Delete for applications with a recorded friend repayment. Corrections to application funding recalculate linked transactions using the saved receipt. Confirming deletion removes those linked transactions from account balances and preserves the audit history.
 
 ### Website and phone sign-in
 

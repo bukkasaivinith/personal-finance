@@ -1965,7 +1965,10 @@ test('IPO details calculates the result from present value and unlocks the frien
   const indiaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
   const first = { id: 'friend', company_id: 'test-ipo', company: 'Checklist IPO', holder: 'Vishnu', demat: 'Demat',
     listing_date: indiaDate.format(new Date()),
+    funding_account_id: 'bank-0', demat_account_id: 'friend-demat', can_manage_application: true,
     application_date: '2026-11-01', funding_account_name: 'Funding bank', amount: 200, issue_price: 200, lot_size: 1, lots: 1 };
+  const demats = [{ id: 'friend-demat', holder: 'Vishnu', demat: 'Demat', designation: 'friend' },
+    { id: 'personal-demat', holder: 'Personal', demat: 'Demat', designation: 'self' }];
   const applications = [
     first,
     { ...first, id: 'other', holder: 'Rahul', friend_repayment: pending, not_allotted: true,
@@ -1975,12 +1978,14 @@ test('IPO details calculates the result from present value and unlocks the frien
   let denied = true;
   let receipts = 0;
   let rejectCorrection = true;
-  await page.route(/\/rest\/v1\/rpc\/(get_ipo_portfolio|get_pending_ipo_repayments|get_ipo_friend_balances|save_ipo_allotment_result|record_ipo_friend_repayment)$/, (route) => {
+  let rejectApplicationEdit = true;
+  let rejectDelete = true;
+  await page.route(/\/rest\/v1\/rpc\/(get_ipo_portfolio|get_pending_ipo_repayments|get_ipo_friend_balances|save_ipo_allotment_result|record_ipo_friend_repayment|update_ipo_portfolio_application|archive_ipo_portfolio_application)$/, (route) => {
     const request = route.request();
     if (request.method() !== 'POST') return route.fallback();
     const json = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
     const name = new URL(request.url()).pathname.split('/').at(-1);
-    if (name === 'get_ipo_portfolio') return json({ applications, demat_accounts: [], allotment_date_supported: true });
+    if (name === 'get_ipo_portfolio') return json({ applications, demat_accounts: demats, allotment_date_supported: true });
     if (name === 'get_pending_ipo_repayments') return json(applications
       .filter((application) => application.friend_repayment && !application.friend_repayment.received_on)
       .map((application) => ({
@@ -1997,6 +2002,18 @@ test('IPO details calculates the result from present value and unlocks the frien
       })));
     const input = request.postDataJSON();
     assert.equal(input.p_application_id, first.id);
+    if (name === 'update_ipo_portfolio_application') {
+      assert.equal(input.p_draft.issue_price, '210');
+      assert.equal(input.p_draft.demat_id, 'friend-demat');
+      if (rejectApplicationEdit) return json({ code: '42501' }, 403);
+      Object.assign(first, { issue_price: 210, amount: 210 });
+      return json(null);
+    }
+    if (name === 'archive_ipo_portfolio_application') {
+      if (rejectDelete) return json({ code: '42501' }, 403);
+      applications.splice(applications.indexOf(first), 1);
+      return json(null);
+    }
     if (name === 'save_ipo_allotment_result') {
       const value = receipts ? 180 : 240;
       assert.deepEqual(input, { p_application_id: first.id, p_allotted: true, p_present_total_value: value });
@@ -2141,6 +2158,46 @@ test('IPO details calculates the result from present value and unlocks the frien
   await dashboardTable.getByText('Rahul', { exact: true }).waitFor();
   assert.equal(await dashboardTable.getByText('Vishnu', { exact: true }).count(), 0);
   assert.equal(receipts, 1);
+
+  await page.goto(origin + '/investments/ipo');
+  await openDetails();
+  const editApplication = paid.getByRole('button', { name: 'Edit Checklist IPO application for Vishnu', exact: true });
+  const deleteApplication = paid.getByRole('button', { name: 'Delete Checklist IPO application for Vishnu', exact: true });
+  await deleteApplication.waitFor();
+  await paid.getByRole('button', { name: 'Edit result', exact: true }).waitFor();
+  await editApplication.click();
+  const applicationForm = page.getByRole('dialog', { name: 'Edit IPO application' });
+  await applicationForm.getByLabel('Issue price per share (₹)', { exact: true }).fill('210');
+  await applicationForm.getByRole('button', { name: 'Choose demat accounts', exact: true }).click();
+  await applicationForm.getByText(/received repayment stay the same/).waitFor();
+  const saveApplication = applicationForm.getByRole('button', { name: 'Save changes', exact: true });
+  await saveApplication.click();
+  await applicationForm.getByRole('alert').waitFor();
+  assert.equal(first.amount, 200);
+  rejectApplicationEdit = false;
+  await saveApplication.click();
+  await applicationForm.waitFor({ state: 'hidden' });
+  await page.reload();
+  await openDetails();
+  await paid.getByText('₹210', { exact: true }).waitFor();
+  await checklist.getByText('₹240', { exact: true }).waitFor();
+
+  const accepted = () => page.once('dialog', async (confirmation) => {
+    assert.match(confirmation.message(), /linked funding and repayment entries/);
+    await confirmation.accept();
+  });
+  accepted();
+  await deleteApplication.click();
+  await page.getByRole('alert').filter({ hasText: 'This operation is unavailable for your account.' }).waitFor();
+  await paid.waitFor();
+  rejectDelete = false;
+  accepted();
+  await deleteApplication.click();
+  await paid.waitFor({ state: 'hidden' });
+  await page.reload();
+  await openDetails();
+  assert.equal(await paid.count(), 0);
+  await closed.waitFor();
 });
 
 test('demat accounts can be saved and edited without a PAN option', { timeout: 120000 }, async (t) => {

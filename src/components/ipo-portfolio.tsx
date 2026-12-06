@@ -68,8 +68,8 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
               const holder = formatDematAccount(application.holder, application.demat, application.broker);
               const resultPaise = ipoProfitLossPaise(application);
               const hasResult = application.not_allotted || resultPaise != null;
-              const canChangeApplication = application.can_change !== false;
-              const canSaveResult = canChangeApplication || (hasResult && application.friend_repayment?.received_on != null);
+              const canChangeApplication = application.can_manage_application ?? (application.can_change !== false);
+              const canSaveResult = application.can_change !== false || (hasResult && application.friend_repayment?.received_on != null);
               const editingClosed = hasResult && application.listing_date != null && application.listing_date < today;
               return (
                 <tr key={application.id}>
@@ -197,7 +197,9 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
 
   async function remove(application: IpoApplication) {
     const holder = formatDematAccount(application.holder, application.demat, application.broker);
-    if (deletionPending.current || !window.confirm(`Delete the “${application.company}” application for ${holder}?`)) return;
+    const linkedEntries = application.friend_repayment?.received_on
+      ? '\n\nThis also removes the linked funding and repayment entries from your transactions and account balances.' : '';
+    if (deletionPending.current || !window.confirm(`Delete the “${application.company}” application for ${holder}?${linkedEntries}`)) return;
     deletionPending.current = true;
     setDeleting(application.id);
     setActionError('');

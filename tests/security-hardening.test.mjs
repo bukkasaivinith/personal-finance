@@ -433,7 +433,8 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.deepEqual(await totalsByFriend(), []);
     assert.equal((await read(ipo)).friend_funds_outstanding, null);
     await assert.rejects(receive(ipo, funding, 200), /already has a recorded repayment/);
-    await assert.rejects(scalar('SELECT public.archive_ipo_portfolio_application($1)', [ipo]), /linked activity/);
+    assert.equal((await read(ipo)).can_change, false);
+    assert.equal((await read(ipo)).can_manage_application, true);
     assert.deepEqual((await balances())[funding], { balance: 800, usage: 1 });
     assert.deepEqual((await balances())[receiving], { balance: 300, usage: 1 });
     assert.equal(Number(await scalar("SELECT count(*) FROM public.transactions WHERE transaction_kind <> 'transfer'")), 0);
@@ -499,10 +500,52 @@ test('administrator approval and attachment rate limits are enforced by the data
       { ...friendTotal, awaiting_repayment: 200, total_outstanding: 400 },
       { holder: 'Another friend', awaiting_result: 0, awaiting_repayment: 120.75, total_outstanding: 120.75 },
     ]);
+
+    const editedDraft = {
+      company_name: 'Profitable friend IPO', classification: 'Mainboard',
+      application_date: day, allotment_date: tomorrow, listing_date: '',
+      issue_price: '210', lot_size: '1', account_id: funding, demat_id: friend, lots: 1,
+    };
+    const updateRepaid = (draft, key = randomUUID()) => scalar(
+      'SELECT public.update_ipo_portfolio_application($1, $2, $3)', [profitable, key, draft],
+    );
+    const repaymentEvent = () => scalar(`SELECT id FROM ${eventsTable}
+      WHERE application_id = $1 AND command = 'friend_repayment' AND NOT reversed`, [profitable]);
+    const receiptId = await repaymentEvent();
+    const beforeEdit = await balances();
+    await assert.rejects(updateRepaid({ ...editedDraft, application_date: earlier }), /cannot precede the account opening balance date/);
+    await assert.rejects(updateRepaid({ ...editedDraft, demat_id: self }), /Choose a friend's demat account/);
+    assert.equal((await read(profitable)).amount, 200);
+    assert.deepEqual(await balances(), beforeEdit);
+
+    const requestId = randomUUID();
+    await updateRepaid(editedDraft, requestId);
+    await updateRepaid(editedDraft, requestId);
+    assert.equal((await read(profitable)).amount, 210);
+    assert.deepEqual((await read(profitable)).friend_repayment,
+      { expected_amount: 225.5, received_amount: 225.5, received_on: day, account_name: 'Funding bank' });
+    assert.equal(await repaymentEvent(), receiptId);
+    assert.equal((await balances())[funding].balance, 615.5);
+    assert.equal((await balances())[receiving].balance, 460);
+    assert.equal(Number(await scalar("SELECT sum(amount) FROM public.transactions WHERE transaction_kind = 'income'")), 15.5);
+    assert.equal(Number(await scalar('SELECT count(*) FROM public.transactions WHERE ipo_event_id = $1', [receiptId])), 3);
+
+    const archiveApplication = (id) => scalar('SELECT public.archive_ipo_portfolio_application($1)', [id]);
+    await archiveApplication(profitable);
+    await archiveApplication(profitable);
+    assert.equal(await read(profitable), undefined);
+    assert.equal((await balances())[funding].balance, 600);
+    assert.equal((await balances())[receiving].balance, 460);
+    assert.equal(Number(await scalar('SELECT count(*) FROM public.transactions WHERE ipo_event_id = $1', [receiptId])), 0);
+    assert.equal(await scalar(`SELECT reversed FROM ${eventsTable} WHERE id = $1`, [receiptId]), true);
+    assert.ok(!(await pending()).some(({ application_id }) => application_id === profitable));
+
     await signIn(outsider);
     assert.deepEqual(await pending(), []);
     assert.deepEqual(await totalsByFriend(), []);
     assert.equal(await read(ipo), undefined);
+    await assert.rejects(archiveApplication(ipo), /application unavailable/);
+    await assert.rejects(updateRepaid(editedDraft), /application unavailable/);
     await assert.rejects(allot(ipo, true, 250), /unavailable|workspace owner/);
     await assert.rejects(receive(ipo, foreignBank, 200), /Record the result/);
     await db.exec('RESET ROLE; SET ROLE anon');

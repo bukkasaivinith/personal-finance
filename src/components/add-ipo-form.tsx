@@ -32,6 +32,10 @@ export function AddIpoForm({ accounts, demats, application, listing, allotmentDa
 }) {
   const today = ipoTodayKey();
   const terms = application ?? listing;
+  const hasReceivedRepayment = application?.friend_repayment?.received_on != null;
+  const selectableDemats = hasReceivedRepayment
+    ? demats.filter((demat) => demat.designation === 'friend' || demat.id === application?.demat_account_id)
+    : demats;
   const [draft, setDraft] = useState<IpoApplicationDraft>(() => ({
     ...(listing ? { company_id: listing.company_id } : {}),
     company_name: terms?.company ?? '',
@@ -71,7 +75,7 @@ export function AddIpoForm({ accounts, demats, application, listing, allotmentDa
   const savedFunding = application?.funding_account_id;
   const savedDemat = application?.demat_account_id;
   const hasFunding = accounts.length > 0 || Boolean(savedFunding);
-  const hasDemats = demats.length > 0 || Boolean(savedDemat);
+  const hasDemats = selectableDemats.length > 0 || Boolean(savedDemat);
 
   function markChanged() {
     requestId.current = '';
@@ -130,7 +134,7 @@ export function AddIpoForm({ accounts, demats, application, listing, allotmentDa
       return;
     }
 
-    if (allocations.some((item) => item.demat_id !== savedDemat && !demats.some((demat) => demat.id === item.demat_id))) return setError('Choose an active demat account.');
+    if (allocations.some((item) => item.demat_id !== savedDemat && !selectableDemats.some((demat) => demat.id === item.demat_id))) return setError('Choose an active demat account.');
     if (assignedLots !== lots) return setError('Choose an account holder for every lot before saving.');
 
     inFlight.current = true;
@@ -195,9 +199,9 @@ export function AddIpoForm({ accounts, demats, application, listing, allotmentDa
               <label className="ipo-all-lots">{application ? 'Demat account' : 'Use one account for all lots (optional)'}
                 <Select aria-label={application ? 'Demat account' : 'Use one account for all lots'} value={defaultDemat} onChange={(event) => assignAllLots(event.target.value)} disabled={saving}>
                   <option value="">{application ? 'Choose an account holder' : 'Select each lot below'}</option>
-                  {application && savedDemat && !demats.some((demat) => demat.id === savedDemat)
+                  {application && savedDemat && !selectableDemats.some((demat) => demat.id === savedDemat)
                     ? <option value={savedDemat}>{formatDematAccount(application.holder, application.demat, application.broker)}</option> : null}
-                  {demats.map((demat) => <option key={demat.id} value={demat.id}>{formatDematAccount(demat.holder, demat.demat, demat.broker)}</option>)}
+                  {selectableDemats.map((demat) => <option key={demat.id} value={demat.id}>{formatDematAccount(demat.holder, demat.demat, demat.broker)}</option>)}
                 </Select>
               </label>
             ) : null}
@@ -221,6 +225,7 @@ export function AddIpoForm({ accounts, demats, application, listing, allotmentDa
           </div>
         )}
         {application && step === 'details' ? <p className="form-hint">Company name, classification, allotment date and listing date apply to every application for this IPO.</p> : null}
+        {hasReceivedRepayment && step === 'accounts' ? <p className="form-hint">Corrections update the linked transactions. The amount, date, and account of the received repayment stay the same.</p> : null}
         {step === 'details' && validAmount ? <div className="ipo-lot-summary" aria-live="polite"><span>{totalShares} shares <b>{formatMoney(lotPaise / 100)} per lot</b></span><span>Total amount applied <b>{formatMoney(totalPaise / 100)}</b></span></div> : null}
         {!hasFunding ? <p className="form-hint">Add a bank or cash account in Accounts to save an application.</p> : null}
         {!hasDemats ? <button type="button" className="text-button ipo-missing-demats" onClick={onManageDemats}>Add a demat account first</button> : null}
