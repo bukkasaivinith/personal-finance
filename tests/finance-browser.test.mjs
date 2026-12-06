@@ -1595,6 +1595,7 @@ test('matching passwords open a new private workspace without email confirmation
     ['over_email_send_rate_limit', 429, 'Confirmation emails are temporarily limited.'],
     ['over_request_rate_limit', 429, 'Too many sign-up attempts.'],
     ['unexpected_failure', 500, 'The sign-up service is unavailable.'],
+    ['request_timeout', 504, 'The signup request timed out.'],
   ]) {
     await page.route(signupEndpoint, (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
@@ -1625,6 +1626,79 @@ test('matching passwords open a new private workspace without email confirmation
   await waitForHeading(page, 'Welcome back');
   await signIn(page);
   await page.getByText(transaction.name, { exact: true }).first().waitFor();
+});
+
+test('signup confirmation supports correcting the address and requesting another email', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page } = await newPage(browser);
+  const pendingUser = { ...user, email: 'pending@example.test' };
+  const requestPath = (path) => (url) => url.origin === api && url.pathname === '/auth/v1/' + path;
+  const authResponse = (route, value, status = 200) => route.fulfill({
+    status, json: value, headers: { 'access-control-allow-origin': '*' },
+  });
+  const resendCalls = [];
+  let failResend = true;
+  await page.route(requestPath('signup'), (route) => route.request().method() === 'POST'
+    ? authResponse(route, { user: { ...pendingUser, email: route.request().postDataJSON().email }, session: null })
+    : route.fallback());
+  await page.route(requestPath('resend'), (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    resendCalls.push(route.request().postDataJSON());
+    assert.equal(new URL(route.request().url()).searchParams.get('redirect_to'), origin);
+    return failResend ? authResponse(route, { msg: 'Fixture resend timeout' }, 504) : authResponse(route, {});
+  });
+
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await waitForHeading(page, 'Create account');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.ok(await page.locator('.signup-fields .auth-input').evaluateAll((inputs) =>
+    inputs.every((input) => input.getBoundingClientRect().right <= input.parentElement.getBoundingClientRect().right + 1)));
+  await page.clock.install();
+  await page.getByLabel('First name', { exact: true }).fill('New');
+  await page.getByLabel('Last name', { exact: true }).fill('Member');
+  const email = page.getByLabel('Email address', { exact: true });
+  await email.fill(pendingUser.email);
+  await page.getByLabel('Password', { exact: true }).fill('fixture-password-do-not-use');
+  await page.getByLabel('Confirm password', { exact: true }).fill('fixture-password-do-not-use');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  const confirmation = page.getByRole('heading', { name: 'Check your email' });
+  await confirmation.waitFor();
+  assert.equal(await confirmation.evaluate((element) => element === document.activeElement), true);
+  assert.equal(await page.getByText(pendingUser.email, { exact: true }).count(), 1);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const resend = page.getByRole('button', { name: 'Resend email', exact: true });
+  assert.equal(await resend.isDisabled(), true);
+  await page.clock.fastForward(61_000);
+  await resend.click();
+  await page.getByRole('alert').getByText(/could not request another email/i).waitFor();
+  assert.equal(await resend.isDisabled(), true);
+  failResend = false;
+  await page.clock.fastForward(61_000);
+  await resend.click();
+  await page.getByRole('status').getByText(/another link is on its way/i).waitFor();
+  assert.ok(resendCalls.every((request) => !Object.hasOwn(request, 'password')));
+  assert.deepEqual(resendCalls.map(({ type, email }) => ({ type, email })), [
+    { type: 'signup', email: pendingUser.email },
+    { type: 'signup', email: pendingUser.email },
+  ]);
+
+  await page.getByRole('button', { name: 'Change email address' }).click();
+  await waitForHeading(page, 'Create account');
+  assert.equal(await email.inputValue(), pendingUser.email);
+  assert.equal(await email.evaluate((element) => element === document.activeElement), true);
+  await email.fill('corrected@example.test');
+  assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '');
+  const createAccount = page.getByRole('button', { name: 'Create account', exact: true });
+  assert.equal(await createAccount.isDisabled(), true);
+  await page.getByLabel('Password', { exact: true }).fill('fixture-password-do-not-use');
+  await page.getByLabel('Confirm password', { exact: true }).fill('fixture-password-do-not-use');
+  await createAccount.click();
+  await confirmation.waitFor();
+  await page.getByText('corrected@example.test', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Back to sign in' }).click();
+  await waitForHeading(page, 'Welcome back');
 });
 
 test('a password recovery link only resets its account with another signed-in tab open', { timeout: 120000 }, async (t) => {

@@ -1,0 +1,176 @@
+.auth-panel.signup-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  overflow: hidden;
+  padding: 0;
+  width: min(880px, 100%);
+}
+
+.signup-brand {
+  background: #20503d;
+  color: #f6f5e9;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  justify-content: space-between;
+  padding: clamp(24px, 4vw, 44px);
+}
+
+.signup-brand .auth-brand-mark {
+  background: #f1f1e7;
+  color: #174634;
+}
+
+.signup-brand-name {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: clamp(32px, 4.5vw, 52px);
+  letter-spacing: -.045em;
+  line-height: 1.04;
+  margin: 0;
+}
+
+.signup-brand-description {
+  color: #d9e5d9;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 18px 0 0;
+  max-width: 24ch;
+}
+
+.signup-privacy {
+  align-items: center;
+  border-top: 1px solid #537766;
+  color: #e1ebdd;
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  margin: 0;
+  padding-top: 16px;
+}
+
+.signup-privacy svg { flex: none; }
+
+.signup-content {
+  min-width: 0;
+  padding: clamp(24px, 4.4vw, 48px);
+}
+
+.signup-content .signup-heading { margin-top: 0; }
+.signup-content .signup-heading h1 { font-size: clamp(28px, 5vw, 40px); }
+.signup-content .signup-heading p { color: #58665c; }
+.signup-content .signup-form { gap: 17px; margin-top: 26px; }
+
+.signup-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.signup-form .auth-field { grid-template-columns: minmax(0, 1fr); }
+.signup-form .auth-input { height: 46px; }
+.signup-form .auth-input-toggle { flex: none; }
+.signup-form .auth-input:has(input[aria-invalid="true"]) { border-color: #a84c40; }
+.signup-form .form-error,
+.signup-confirmation .form-error { margin: 0; }
+
+.signup-password-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 15px;
+  margin-top: -10px;
+  min-height: 20px;
+}
+
+.signup-help {
+  color: #58665c;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.signup-valid {
+  align-items: center;
+  color: #20503d;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.signup-invalid { color: #983e36; }
+
+.signup-mail-icon {
+  align-items: center;
+  background: #e1eade;
+  border-radius: 13px;
+  color: #20503d;
+  display: inline-flex;
+  height: 46px;
+  justify-content: center;
+  margin-bottom: 16px;
+  width: 46px;
+}
+
+.signup-confirmation {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.signup-email-address {
+  background: #e6ede2;
+  border-radius: 10px;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  padding: 12px 14px;
+}
+
+.signup-email-address span { color: #58665c; font-size: 12px; }
+.signup-email-address strong { color: #174634; font-size: 14px; }
+
+.signup-confirm-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.signup-confirm-actions .secondary-button:disabled { opacity: .55; }
+
+.signup-bottom {
+  border-top: 1px solid #d7dfd3;
+  margin-top: 24px;
+  padding-top: 16px;
+}
+
+.signup-bottom .auth-link {
+  align-items: center;
+  display: inline-flex;
+  gap: 7px;
+}
+
+@media (max-width: 720px) {
+  .auth-panel.signup-panel {
+    grid-template-columns: 1fr;
+    max-width: 520px;
+  }
+
+  .signup-brand {
+    align-items: center;
+    flex-direction: row;
+    gap: 12px;
+    justify-content: flex-start;
+    padding: 15px 22px;
+  }
+
+  .signup-brand .auth-brand-mark { flex: none; height: 36px; width: 36px; }
+  .signup-brand .auth-brand-mark svg { height: 19px; width: 19px; }
+  .signup-brand-name { font-size: 23px; letter-spacing: -.02em; }
+  .signup-brand-description, .signup-privacy { display: none; }
+}
+
+@media (max-width: 480px) {
+  .signup-content { padding: 22px; }
+  .signup-content .signup-form { gap: 14px; margin-top: 19px; }
+  .signup-passwords { grid-template-columns: 1fr; }
+  .signup-password-feedback { margin-top: -5px; }
+}

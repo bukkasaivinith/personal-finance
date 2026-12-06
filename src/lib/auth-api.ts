@@ -56,6 +56,9 @@ export async function createAccount(email: string, password: string, firstName: 
   if (!error) {
     return Boolean(data.session);
   }
+  if (error.code === 'request_timeout' || error.status === 504) {
+    throw new Error('The signup request timed out. Check your inbox and spam before trying again.');
+  }
   switch (error.code) {
     case 'signup_disabled':
     case 'email_provider_disabled':
@@ -75,6 +78,16 @@ export async function createAccount(email: string, password: string, firstName: 
       }
       throw new Error('We could not create that account. Check your details, or sign in if you already have an account.');
   }
+}
+
+export async function resendSignupConfirmation(email: string): Promise<void> {
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email,
+    options: { emailRedirectTo: window.location.origin },
+  });
+  if (error?.status === 429) throw new Error('Please wait before requesting another confirmation email.');
+  if (error) throw new Error('We could not request another email. Check your inbox and spam before trying again.');
 }
 
 export async function loadCurrentFinanceProfile(): Promise<CurrentFinanceProfile> {
