@@ -22,5 +22,19 @@ export function HabitExport({ownerId}:{ownerId:string}) {
       await downloadReport({title:'Habit Tracker history',filename:'habit-tracker-'+habitToday(),summary:[`${data.habits.length} habits, including archives`,'Dates use India Standard Time. Attachments can be downloaded from Daily Updates.'],headers:['Habit','State','Date','Status','Goal type','Target','Unit','Manual value','Workout value','Completion %','Note','Mood','Energy','Difficulty'],rows},format);
     }catch(caught){setError(caught instanceof Error?caught.message:'Could not export your habits.');}finally{setBusy(false);}
   }
-  return <div className="surface-card settings-card"><div className="card-title-row"><div><h3><Download size={16}/> Habit Tracker data</h3><p>Export your habits and daily history, including archived habits.</p></div><div className="habit-export-actions">{(['csv','xlsx','pdf'] as const).map(format=><button key={format} className="secondary-button" disabled={busy} onClick={()=>void exportData(format)}><Download size={15}/>{busy?'Preparing…':format==='xlsx'?'Excel':format.toUpperCase()}</button>)}</div></div>{error && <p role="alert">{error}</p>}</div>;
+  return <div className="settings-row">
+    <div className="settings-row-details">
+      <h3>Habit Tracker data</h3>
+      <p>Download habit history, including archived habits.</p>
+    </div>
+    <div className="settings-row-actions">
+      {(['csv', 'xlsx', 'pdf'] as const).map((format) => (
+        <button key={format} className="secondary-button" type="button" disabled={busy} onClick={() => void exportData(format)}>
+          <Download size={15} aria-hidden="true" />
+          {busy ? 'Preparing…' : format === 'xlsx' ? 'Excel' : format.toUpperCase()}
+        </button>
+      ))}
+    </div>
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </div>;
 }

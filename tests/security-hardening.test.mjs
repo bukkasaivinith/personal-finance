@@ -437,6 +437,24 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.deepEqual((await balances())[funding], { balance: 800, usage: 1 });
     assert.deepEqual((await balances())[receiving], { balance: 300, usage: 1 });
     assert.equal(Number(await scalar("SELECT count(*) FROM public.transactions WHERE transaction_kind <> 'transfer'")), 0);
+    const portfolioEntry = await read(ipo);
+    const companiesTable = eventsTable.replace(/ipo_events$/, 'ipo_companies');
+    await db.exec('RESET ROLE');
+    await db.query(`UPDATE ${companiesTable} SET dates = dates || jsonb_build_object('expected_listing', $1::text) WHERE id = $2`,
+      [day, portfolioEntry.company_id]);
+    await signIn(investor);
+    assert.equal((await allot(ipo, true, 250)).present_total_value, 250);
+    assert.equal((await read(ipo)).present_total_value, 250);
+    assert.deepEqual((await read(ipo)).friend_repayment, { ...receipt, expected_amount: 250 });
+    assert.deepEqual((await balances())[funding], { balance: 800, usage: 1 });
+    assert.deepEqual((await balances())[receiving], { balance: 300, usage: 1 });
+    assert.deepEqual(await pending(), []);
+    await db.exec('RESET ROLE');
+    await db.query(`UPDATE ${companiesTable} SET dates = dates || jsonb_build_object('actual_listing', $1::text) WHERE id = $2`,
+      [earlier, portfolioEntry.company_id]);
+    await signIn(investor);
+    await assert.rejects(allot(ipo, false, null), /only be edited through the listing date/);
+    assert.equal((await read(ipo)).present_total_value, 250);
 
     const profitable = await save('Profitable friend IPO', friend);
     assert.deepEqual(await allot(profitable, true, 225.5), {
@@ -451,8 +469,14 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.equal(Number(await scalar("SELECT sum(amount) FROM public.transactions WHERE transaction_kind = 'income'")), 25.5);
 
     const loss = await save('Friend IPO loss', friend);
+    const lossEntry = await read(loss);
+    await db.exec('RESET ROLE');
+    await db.query(`UPDATE ${companiesTable} SET dates = dates || jsonb_build_object('expected_listing', $1::text) WHERE id = $2`,
+      [earlier, lossEntry.company_id]);
+    await signIn(investor);
     await allot(loss, true, 160);
     assert.equal((await read(loss)).friend_repayment.expected_amount, 160);
+    await assert.rejects(allot(loss, false, null), /only be edited through the listing date/);
     await receive(loss, receiving, 160);
     assert.deepEqual((await balances())[funding], { balance: 625.5, usage: 4 });
     assert.deepEqual((await balances())[receiving], { balance: 460, usage: 2 });

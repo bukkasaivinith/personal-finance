@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, Link, Outlet, RouterProvider } from 'react-router';
+import { createBrowserRouter, Link, Outlet, replace, RouterProvider } from 'react-router';
 import App from '@/App';
 import { AuthGate } from '@/components/auth-gate';
 import { AuthShell } from '@/components/auth-forms';
@@ -21,6 +21,7 @@ function RouteMessage({ title, detail }: { title: string; detail: string }) {
 const router = createBrowserRouter([{
   errorElement: <RouteMessage title="Page unavailable" detail="Return to Dashboard or refresh to try again." />,
   children: [
+    { path: '/goals', loader: () => replace(viewPaths.savings) },
     {
       element: <ProtectedPages />,
       children: [

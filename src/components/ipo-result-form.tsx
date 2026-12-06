@@ -20,6 +20,7 @@ export function IpoResultForm({ application, onClose, onSaved }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef(false);
+  const editing = application.not_allotted || ipoProfitLossPaise(application) != null;
   const notAllotted = kind === 'not_allotted';
   const total = !notAllotted && rupeeAmount.test(presentValue) ? Number(presentValue) : null;
   const cost = application.invested_amount ?? application.amount;
@@ -48,9 +49,10 @@ export function IpoResultForm({ application, onClose, onSaved }: {
 
   const close = () => { if (!pending.current) onClose(); };
   return (
-    <ModalShell eyebrow="IPO portfolio" title="Record IPO result" labelId="ipo-result-title" onClose={close}>
+    <ModalShell eyebrow="IPO portfolio" title={editing ? 'Edit IPO result' : 'Record IPO result'} labelId="ipo-result-title" onClose={close}>
       <form className="modal-form" onSubmit={submit} noValidate>
         <p className="modal-description">{application.company} · {formatDematAccount(application.holder, application.demat, application.broker)}</p>
+        {application.friend_repayment?.received_on && <p className="form-hint">The recorded repayment is kept as received.</p>}
         <div className="form-grid">
           <label className="full-field">Result
             <Select aria-label="Result" value={kind} onChange={(event) => { setKind(event.target.value as ResultKind); setError(''); }} disabled={saving}>

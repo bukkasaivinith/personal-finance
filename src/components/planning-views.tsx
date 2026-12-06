@@ -2,11 +2,12 @@ import { Select } from '@/components/select';
 import { ChangePasswordSettings } from '@/components/change-password-settings';
 import { HabitExport } from '@/components/habit-export';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Download, List, Pencil, PiggyBank, Play, Plus, Repeat2, Settings, Target, Trash2 } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Download, List, Pencil, PiggyBank, Play, Plus, Repeat2, Settings, Trash2 } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
 import { TransactionKindSelect } from '@/components/transaction-pickers';
 import { RupeeInput } from '@/components/rupee-input';
 import { EmptyPanel, Metric, ModalShell, SectionHeading } from '@/components/ui';
+import './settings-page.css';
 import type { FinanceActions } from '@/lib/finance-actions';
 import { loadActivityEvents, loadFinanceData } from '@/lib/finance-api';
 import { loadAllFinanceRows, useFinanceReport, type FinanceScopeSummary } from '@/lib/finance-reports';
@@ -55,42 +56,6 @@ function calendarDaysForMonth(monthKey: string): Date[] {
   const firstDay = new Date(year, month - 1, 1, 12);
   const firstVisibleDay = new Date(year, month - 1, 1 - firstDay.getDay(), 12);
   return Array.from({ length: 42 }, (_, index) => new Date(firstVisibleDay.getFullYear(), firstVisibleDay.getMonth(), firstVisibleDay.getDate() + index, 12));
-}
-
-function PlanningEmptyView({
-  title,
-  description,
-  icon,
-  emptyTitle,
-  emptyDescription,
-  actionLabel,
-  onAction,
-}: {
-  title: string;
-  description: string;
-  icon: ReactNode;
-  emptyTitle: string;
-  emptyDescription: string;
-  actionLabel: string;
-  onAction: () => void;
-}) {
-  return (
-    <>
-      <SectionHeading title={title} description={description} />
-      <div className="surface-card">
-        <EmptyPanel
-          icon={icon}
-          title={emptyTitle}
-          description={emptyDescription}
-          action={
-            <button className="primary-button" type="button" onClick={onAction}>
-              <Plus size={16} /> {actionLabel}
-            </button>
-          }
-        />
-      </div>
-    </>
-  );
 }
 
 function RecurringModal({
@@ -437,10 +402,6 @@ export function RecurringView({
   );
 }
 
-export function GoalsView({ onNotify }: { onNotify: (message: string) => void }) {
-  return <PlanningEmptyView title="Savings goals" description="Track what you are saving toward." icon={<Target size={20} />} emptyTitle="No savings goals yet" emptyDescription="Goals with target amounts and deadlines will show their progress here." actionLabel="Create goal" onAction={() => onNotify('Savings goals are coming in the next phase.')} />;
-}
-
 function ActivityLog({ data, workspaceOwnerId }: { data: FinanceData; workspaceOwnerId: string }) {
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [action, setAction] = useState<ActivityAction | 'all'>('all');
@@ -479,8 +440,11 @@ function ActivityLog({ data, workspaceOwnerId }: { data: FinanceData; workspaceO
     });
   };
   return (
-    <div className="surface-card activity-log-card">
-      <div className="card-title-row"><div><h3>Activity log</h3><p>Important changes to this workspace, including who made each change.</p></div></div>
+    <section className="surface-card activity-log-card" aria-labelledby="settings-activity">
+      <div className="card-title-row"><div>
+        <h2 className="settings-card-title" id="settings-activity"><List size={16} aria-hidden="true" /> Activity log</h2>
+        <p>Important changes to this workspace, including who made each change.</p>
+      </div></div>
       <div className="filter-row activity-filters">
         <Select value={action} onChange={(event) => changeFilters(() => setAction(event.target.value as ActivityAction | 'all'))} aria-label="Filter activity by action">
           <option value="all">All actions</option><option value="created">Created</option><option value="updated">Updated</option><option value="renamed">Renamed</option><option value="deleted">Deleted</option><option value="paused">Paused</option><option value="resumed">Resumed</option><option value="signed_in">Signed in</option><option value="signed_out">Signed out</option>
@@ -493,7 +457,7 @@ function ActivityLog({ data, workspaceOwnerId }: { data: FinanceData; workspaceO
       </div>
       {loading ? <p className="card-note">Loading activity…</p> : error ? <p className="form-error">{error}</p> : events.length === 0 ? <p className="card-note">No activity matches these filters yet.</p> : <div className="activity-list">{events.map((event) => <ActivityLogRow key={event.id} event={event} data={data} workspaceOwnerId={workspaceOwnerId} expanded={expandedIds.has(event.id)} onToggle={() => toggleDetails(event.id)} />)}</div>}
       <div className="table-pagination"><span>{events.length ? `Page ${page + 1}` : ''}</span><div><button className="secondary-button" type="button" disabled={page === 0 || loading} onClick={() => setPage((value) => Math.max(0, value - 1))}>Previous</button><button className="secondary-button" type="button" disabled={!hasMore || loading} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>
-    </div>
+    </section>
   );
 }
 
@@ -606,15 +570,37 @@ function ActivityLogRow({ event, data, workspaceOwnerId, expanded, onToggle }: {
 
 export function SettingsView({ onExport, onExportAthleteData, hasData, data, workspaceOwnerId, workspaceControls, athletePreferences }: { onExport: () => void; onExportAthleteData: () => Promise<void>; hasData: boolean; data: FinanceData; workspaceOwnerId: string; workspaceControls?: ReactNode; athletePreferences?: ReactNode }) {
   return (
-    <>
-      <SectionHeading title="Settings" description="Preferences and your data." />
-      <ChangePasswordSettings />
-      <div className="surface-card settings-card"><div className="card-title-row"><div><h3><Settings size={16} /> Currency</h3><p>All amounts are shown in Indian Rupees (₹).</p></div></div></div>
-      <div className="surface-card settings-card"><div className="card-title-row"><div><h3><Download size={16} /> Export data</h3><p>Download every transaction as a spreadsheet-ready CSV file.</p></div><button className="secondary-button" type="button" onClick={onExport} disabled={!hasData}><Download size={16} /> Export CSV</button></div></div>
-      <div className="surface-card settings-card"><div className="card-title-row"><div><h3><Download size={16} /> Athlete Hub data</h3><p>Download a private JSON copy of your activities, plans, races, recovery, strength sessions and goals.</p></div><button className="secondary-button" type="button" onClick={() => void onExportAthleteData()}><Download size={16} /> Export Athlete Hub</button>{athletePreferences}</div></div>
-      <HabitExport ownerId={workspaceOwnerId}/>
-      {workspaceControls}
+    <div className="settings-page">
+      <div className="settings-grid">
+        <ChangePasswordSettings />
+        <div className="settings-column">
+          <section className="surface-card settings-card" aria-labelledby="settings-exports">
+            <h2 className="settings-card-title" id="settings-exports"><Download size={16} aria-hidden="true" /> Data exports</h2>
+            <div className="settings-row">
+              <div className="settings-row-details"><h3>Transactions</h3><p>Download your full transaction history.</p></div>
+              <button className="secondary-button" type="button" onClick={onExport} disabled={!hasData}><Download size={16} aria-hidden="true" /> Export CSV</button>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-details"><h3>Athlete Hub data</h3><p>Download a private JSON copy of your training and goals.</p></div>
+              <button className="secondary-button" type="button" onClick={() => void onExportAthleteData()}><Download size={16} aria-hidden="true" /> Export Athlete Hub</button>
+            </div>
+            <HabitExport ownerId={workspaceOwnerId} />
+          </section>
+          <section className="surface-card settings-card" aria-labelledby="settings-preferences">
+            <h2 className="settings-card-title" id="settings-preferences"><Settings size={16} aria-hidden="true" /> Preferences</h2>
+            <div className="settings-row">
+              <div className="settings-row-details"><h3>Currency</h3></div>
+              <span className="settings-currency">Indian rupee (₹)</span>
+            </div>
+            {athletePreferences && <div className="settings-row">
+              <div className="settings-row-details"><h3>Athlete Hub</h3><p>Distance and weight units</p></div>
+              {athletePreferences}
+            </div>}
+          </section>
+        </div>
+      </div>
       <ActivityLog data={data} workspaceOwnerId={workspaceOwnerId} />
-    </>
+      {workspaceControls}
+    </div>
   );
 }

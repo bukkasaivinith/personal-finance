@@ -68,6 +68,9 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
               const holder = formatDematAccount(application.holder, application.demat, application.broker);
               const resultPaise = ipoProfitLossPaise(application);
               const hasResult = application.not_allotted || resultPaise != null;
+              const canChangeApplication = application.can_change !== false;
+              const canSaveResult = canChangeApplication || (hasResult && application.friend_repayment?.received_on != null);
+              const editingClosed = hasResult && application.listing_date != null && application.listing_date < today;
               return (
                 <tr key={application.id}>
                   <td><b>{application.company}</b></td>
@@ -87,17 +90,19 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
                     {!hasResult && application.invested_amount == null ? '—' : null}
                   </>}</td>
                   <td>
-                    {application.can_change === false ? <span className="ipo-application-detail">Linked activity</span> : (
-                      <div className="ipo-application-actions">
+                    <div className="ipo-application-actions">
+                      {canSaveResult && !editingClosed ? (
                         <button type="button" className="ghost-button" onClick={() => onRecordResult(application)} disabled={Boolean(deleting)}>
                           {hasResult ? 'Edit result' : 'Record result'}
                         </button>
+                      ) : <span className="ipo-application-detail">{editingClosed ? 'Result editing closed' : 'Linked activity'}</span>}
+                      {canChangeApplication && <>
                         <button type="button" className="ghost-button" onClick={() => onEdit(application)} disabled={Boolean(deleting)}
                           aria-label={`Edit ${application.company} application for ${holder}`}><Pencil size={15} /> Edit</button>
                         <button type="button" className="ghost-button danger" onClick={() => onDelete(application)} disabled={Boolean(deleting)}
                           aria-label={`Delete ${application.company} application for ${holder}`}><Trash2 size={15} /> {deleting === application.id ? 'Deleting…' : 'Delete'}</button>
-                      </div>
-                    )}
+                      </>}
+                    </div>
                   </td>
                 </tr>
               );

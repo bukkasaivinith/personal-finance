@@ -48,6 +48,11 @@ The build intentionally stops if either required environment variable is missing
 
 ## Database migrations
 
+### IPO result editing and PAN removal
+
+1. Apply [20261206150000_remove_demat_pan_storage.sql](supabase/migrations/20261206150000_remove_demat_pan_storage.sql) in the production Supabase SQL Editor. This removes PAN storage and its dedicated Vault key from the live database. Demat accounts and IPO history are preserved.
+2. Apply [20261206160000_allow_ipo_result_corrections.sql](supabase/migrations/20261206160000_allow_ipo_result_corrections.sql) before deploying the frontend. In IPO details, test a result correction on or before its listing date, and verify any recorded friend repayment still appears with the original amount received.
+
 ### Website and phone sign-in
 
 Apply [20261202110000_finance_companion_sessions.sql](supabase/migrations/20261202110000_finance_companion_sessions.sql) after the finance report migration, then apply [20261203110000_simplify_finance_sign_in.sql](supabase/migrations/20261203110000_simplify_finance_sign_in.sql) before deploying the matching website build.

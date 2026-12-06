@@ -115,7 +115,6 @@
 .habit-chart text { fill:var(--muted); font-size:12px; }
 .habit-streak-row { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding-top:18px; margin-top:18px; border-top:1px solid var(--line); }
 .habit-streak-row > strong { flex:1; }
-.habit-export-actions { display:flex; gap:9px; flex-wrap:wrap; }
 .habit-tracker .habit-form { padding: 20px; }
 .habit-form-heading { margin-bottom: 14px; }
 .habit-tracker .habit-form-fields {

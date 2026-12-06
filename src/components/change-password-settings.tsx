@@ -43,19 +43,22 @@ export function ChangePasswordSettings({ onTemporaryPasswordChanged }: { onTempo
     }
   }
 
+  const Heading = onTemporaryPasswordChanged ? 'h3' : 'h2';
   return <section className={onTemporaryPasswordChanged ? undefined : 'surface-card settings-card'} aria-labelledby="change-password-title">
-    <div className="card-title-row"><div><h3 id="change-password-title"><LockKeyhole size={16} /> Change password</h3></div></div>
+    <Heading className="settings-card-title" id="change-password-title"><LockKeyhole size={16} aria-hidden="true" /> Change password</Heading>
     <form className="auth-form settings-password-form" onSubmit={submit} onChange={() => {
       if (error) setError('');
       if (saved) setSaved(false);
     }}>
       <PasswordInput id="settings-current-password" label={onTemporaryPasswordChanged ? 'Temporary password' : 'Current password'} value={current} onChange={setCurrent}
         placeholder="" autoComplete="current-password" disabled={saving} />
-      <PasswordInput id="settings-new-password" label="New password" value={password} onChange={setPassword}
-        placeholder="" autoComplete="new-password" disabled={saving} describedBy="settings-password-requirements" />
+      <div className="settings-new-passwords">
+        <PasswordInput id="settings-new-password" label="New password" value={password} onChange={setPassword}
+          placeholder="" autoComplete="new-password" disabled={saving} describedBy="settings-password-requirements" />
+        <PasswordInput id="settings-confirm-password" label="Confirm new password" value={confirmation} onChange={setConfirmation}
+          placeholder="" autoComplete="new-password" disabled={saving} />
+      </div>
       <p id="settings-password-requirements" className="auth-hint">{PASSWORD_REQUIREMENTS}</p>
-      <PasswordInput id="settings-confirm-password" label="Confirm new password" value={confirmation} onChange={setConfirmation}
-        placeholder="" autoComplete="new-password" disabled={saving} />
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       {saved ? <p className="card-note" role="status">Password changed.</p> : null}
       <button type="submit" className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Update password'}</button>

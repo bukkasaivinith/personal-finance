@@ -30,7 +30,6 @@ import { athleteActivitiesPath, athleteTabPath, habitNavigation, pageCopy, readA
 import { useFinanceData } from '@/lib/use-finance-data';
 import { transactionAnalysisRange } from '@/lib/transaction-analysis';
 
-const GoalsView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.GoalsView })));
 const RecurringView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.RecurringView })));
 const SettingsView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.SettingsView })));
 const SavingsView = lazy(() => import('@/components/savings-view').then((module) => ({ default: module.SavingsView })));
@@ -360,8 +359,6 @@ export default function App() {
         return <AnalyticsView transactions={data.analyticsTransactions ?? transactions} accounts={accounts} accountTransactions={transactions} report={data.report} />;
       case 'savings':
         return <SavingsView key={activeOwnerId} ownerId={activeOwnerId ?? ''} onNotify={showToast} />;
-      case 'goals':
-        return <GoalsView onNotify={showToast} />;
       case 'recurring':
         return (
           <RecurringView
@@ -427,7 +424,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${mobileMenuOpen ? 'mobile-visible' : ''}`}>
+      <aside className={`sidebar workspace-sidebar ${mobileMenuOpen ? 'mobile-visible' : ''}`}>
         <div className="sidebar-top">
           <div className="sidebar-brand">
             <span className="brand-mark" aria-hidden="true">
@@ -441,7 +438,7 @@ export default function App() {
           <button className="sidebar-close" type="button" aria-label="Close menu" onClick={() => setMobileMenuOpen(false)}>
             <X size={18} />
           </button>
-          <div className="primary-sections">
+          <nav className="primary-sections" aria-label="Workspace navigation">
             {sidebarNavigation.map((item) => {
               const { submenu } = item;
               const expanded = expandedSections.has(item.id);
@@ -485,7 +482,7 @@ export default function App() {
                 </Fragment>
               );
             })}
-          </div>
+          </nav>
         </div>
         <div className="sidebar-bottom">
           <Link className={`side-link ${activeView === 'settings' ? 'active' : ''}`} to={viewPaths.settings} aria-current={activeView === 'settings' ? 'page' : undefined} onClick={() => setMobileMenuOpen(false)}>
@@ -498,7 +495,7 @@ export default function App() {
       </aside>
 
       <main className="main-content">
-        <header className="topbar">
+        <header className={activeView === 'settings' ? 'topbar settings-header' : 'topbar'}>
           <button
             className="mobile-menu-button"
             type="button"
@@ -513,7 +510,9 @@ export default function App() {
           </div>
           {activeView !== 'transactions' && activeView !== 'main-dashboard' && !isHabitPage && !isAthletePage && !isIpoSummary && activeView !== 'savings' ? (
             <div className="top-actions">
-              <button className={`primary-button header-action${isIpoApplicationPage ? ' ipo-header-action' : ''}`} type="button" onClick={() => setModal(isIpoApplicationPage ? 'ipo' : isIpoDemats ? 'ipo-demat' : 'transaction')}>
+              <button className={`primary-button header-action${isIpoApplicationPage ? ' ipo-header-action' : ''}`} type="button"
+                aria-label={activeView === 'settings' ? 'Add transaction' : undefined}
+                onClick={() => setModal(isIpoApplicationPage ? 'ipo' : isIpoDemats ? 'ipo-demat' : 'transaction')}>
                 <span className="header-action-icon" aria-hidden="true">
                   <Plus size={15} strokeWidth={2} />
                 </span>

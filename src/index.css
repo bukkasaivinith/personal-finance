@@ -295,3 +295,4 @@ button { cursor: pointer; }
 /* Dedicated administrator workspace: access management, nothing financial. */
 .settings-password-form { max-width: 400px; margin-top: 16px; }
 .settings-password-form .primary-button { justify-self: start; min-height: 44px; }
+.settings-new-passwords { display: grid; gap: 13px; }

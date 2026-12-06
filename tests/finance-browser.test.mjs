@@ -306,7 +306,7 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
     assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#finance-navigation').isVisible(), true);
     assert.deepEqual(await page.locator('#finance-navigation a').allTextContents(),
-      ['Dashboard', 'Transactions', 'Analysis', 'Accounts', 'Savings', 'Savings goals', 'Categories', 'Recurring']);
+      ['Dashboard', 'Transactions', 'Analysis', 'Accounts', 'Savings', 'Categories', 'Recurring']);
     await openFinancePage(page, 'Transactions');
     await waitForHeading(page, 'Transactions');
     await page.reload();
@@ -515,10 +515,22 @@ test('the installed phone app opens entry first, saves a transaction, and restor
 test('Settings verifies the current password and preserves the website session', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const { page } = await newPage(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(origin + '/settings');
   await signIn(page);
   const form = page.getByRole('region', { name: 'Change password' });
   await form.waitFor();
+  const exports = page.getByRole('region', { name: 'Data exports' });
+  await exports.waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Settings', exact: true }).count(), 1);
+  const leftCard = await form.boundingBox();
+  const rightCard = await exports.boundingBox();
+  assert.ok(rightCard.x >= leftCard.x + leftCard.width && Math.abs(leftCard.y - rightCard.y) < 2);
+  await page.getByRole('region', { name: 'Preferences' }).getByText('Indian rupee (₹)').waitFor();
+  await page.getByRole('region', { name: 'Activity log' }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok((await exports.boundingBox()).y > (await form.boundingBox()).y);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   let attemptedChecks = 0;
   let writes = 0;
   let signedOutChecks = 0;
@@ -713,6 +725,7 @@ test('sidebar sections open on entry and expand independently from other pages',
   await waitForHeading(page, 'Analysis');
   for (const menu of [financeRibbon, financePages]) {
     assert.equal(await menu.getByRole('link', { name: 'Analysis', exact: true }).getAttribute('aria-current'), 'page');
+    assert.equal(await menu.getByRole('link', { name: 'Savings goals', exact: true }).count(), 0);
   }
   await sidebar.getByRole('button', { name: 'Collapse Personal Financing', exact: true }).click();
   assert.equal(await financePages.isVisible(), false);
@@ -756,6 +769,9 @@ test('sidebar sections open on entry and expand independently from other pages',
   await page.reload();
   await page.getByRole('heading', { name: 'This feature is yet to come.', exact: true }).waitFor();
   assert.ok(!rpcPaths.some(([name, path]) => path === '/dashboard' && name === 'get_finance_transaction_page'));
+  await page.goto(origin + '/goals');
+  await page.waitForURL(origin + '/savings');
+  await waitForHeading(page, 'Savings');
 });
 
 test('administrator manages users and views only transaction and category counts', { timeout: 120000 }, async (t) => {
@@ -1946,15 +1962,19 @@ test('IPO details calculates the result from present value and unlocks the frien
   const { page } = await newPage(browser, [], undefined, undefined, { accounts, types: [], categories: [], links: [], recurring: [] });
   const pending = { expected_amount: 200, received_amount: null, received_on: null, account_name: null };
   const allottedRepayment = { ...pending, expected_amount: 240 };
+  const indiaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
   const first = { id: 'friend', company_id: 'test-ipo', company: 'Checklist IPO', holder: 'Vishnu', demat: 'Demat',
+    listing_date: indiaDate.format(new Date()),
     application_date: '2026-11-01', funding_account_name: 'Funding bank', amount: 200, issue_price: 200, lot_size: 1, lots: 1 };
   const applications = [
     first,
-    { ...first, id: 'other', holder: 'Rahul', friend_repayment: pending, not_allotted: true },
+    { ...first, id: 'other', holder: 'Rahul', friend_repayment: pending, not_allotted: true,
+      listing_date: indiaDate.format(new Date(Date.now() - 86_400_000)) },
     { ...first, id: 'self', holder: 'Personal', not_allotted: true },
   ];
   let denied = true;
   let receipts = 0;
+  let rejectCorrection = true;
   await page.route(/\/rest\/v1\/rpc\/(get_ipo_portfolio|get_pending_ipo_repayments|get_ipo_friend_balances|save_ipo_allotment_result|record_ipo_friend_repayment)$/, (route) => {
     const request = route.request();
     if (request.method() !== 'POST') return route.fallback();
@@ -1978,9 +1998,11 @@ test('IPO details calculates the result from present value and unlocks the frien
     const input = request.postDataJSON();
     assert.equal(input.p_application_id, first.id);
     if (name === 'save_ipo_allotment_result') {
-      assert.deepEqual(input, { p_application_id: first.id, p_allotted: true, p_present_total_value: 240 });
-      const result = { not_allotted: false, realized_profit_loss: null, present_total_value: 240, invested_amount: null };
-      Object.assign(first, result, { friend_repayment: allottedRepayment });
+      const value = receipts ? 180 : 240;
+      assert.deepEqual(input, { p_application_id: first.id, p_allotted: true, p_present_total_value: value });
+      if (receipts && rejectCorrection) return json({ code: '42501' }, 403);
+      const result = { not_allotted: false, realized_profit_loss: null, present_total_value: value, invested_amount: null };
+      Object.assign(first, result, { friend_repayment: { ...(first.friend_repayment ?? allottedRepayment), expected_amount: value } });
       return json(result);
     }
     assert.equal(input.p_account_id, 'bank-1');
@@ -2088,6 +2110,26 @@ test('IPO details calculates the result from present value and unlocks the frien
   await page.getByRole('cell').getByText('Profit ₹40', { exact: true }).waitFor();
   assert.equal(await reminder.count(), 0);
   assert.equal(await received.isChecked(), true);
+  const closed = page.getByRole('row').filter({ hasText: 'Rahul' });
+  await closed.getByText('Result editing closed', { exact: true }).waitFor();
+  assert.equal(await closed.getByRole('button', { name: 'Edit result', exact: true }).count(), 0);
+  const paid = page.getByRole('row').filter({ hasText: 'Vishnu' });
+  await paid.getByRole('button', { name: 'Edit result', exact: true }).click();
+  const editResult = page.getByRole('dialog', { name: 'Edit IPO result' });
+  const editAmount = editResult.getByLabel('Present total value (₹)', { exact: true });
+  assert.equal(await editAmount.inputValue(), '240');
+  await editAmount.fill('180');
+  await editResult.getByRole('button', { name: 'Save result', exact: true }).click();
+  await editResult.getByRole('alert').waitFor();
+  assert.equal(first.present_total_value, 240);
+  rejectCorrection = false;
+  await editResult.getByRole('button', { name: 'Save result', exact: true }).click();
+  await paid.getByText('Loss ₹20', { exact: true }).waitFor();
+  await page.reload();
+  await openDetails();
+  await paid.getByText('Loss ₹20', { exact: true }).waitFor();
+  assert.equal(await received.isChecked(), true);
+  await checklist.getByText('₹240', { exact: true }).waitFor();
   await openFriendBalances();
   await friendTable.getByText('Rahul', { exact: true }).waitFor();
   assert.equal(await vishnuBalance.count(), 0);
@@ -2101,83 +2143,53 @@ test('IPO details calculates the result from present value and unlocks the frien
   assert.equal(receipts, 1);
 });
 
-test('demat PAN can be added, kept, replaced and removed without fetching the full PAN on edit', { timeout: 120000 }, async (t) => {
+test('demat accounts can be saved and edited without a PAN option', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
-  const { page } = await newPage(browser);
+  const { page, rpcCalls } = await newPage(browser);
   const id = 'd0000000-0000-4000-8000-000000000001';
   const demats = [];
-  let savedPan = null;
   let rejectWrite = false;
-  let writes = 0;
-  let reveals = 0;
-  await page.route((url) => url.origin === api && /\/rpc\/(?:get_ipo_portfolio|get_ipo_demat_pan_status|save_ipo_demat_with_pan|reveal_ipo_demat_pan)$/.test(url.pathname), (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    const name = new URL(route.request().url()).pathname.split('/').pop();
+  await page.route((url) => url.origin === api && /\/rpc\/(?:get_ipo_portfolio|save_ipo_demat_account|update_ipo_demat_account)$/.test(url.pathname), (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    const name = new URL(request.url()).pathname.split('/').pop();
     const json = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
     if (name === 'get_ipo_portfolio') return json({ applications: [], demat_accounts: demats });
-    if (name === 'get_ipo_demat_pan_status') return json(Boolean(savedPan));
-    if (name === 'reveal_ipo_demat_pan') {
-      reveals++;
-      return json(null);
-    }
-    writes++;
+    const args = request.postDataJSON();
+    const editing = name === 'update_ipo_demat_account';
+    assert.deepEqual(Object.keys(args).sort(), [
+      'p_broker', ...(editing ? ['p_demat_id'] : []), 'p_designation', 'p_holder_name', 'p_nickname',
+    ]);
+    if (editing) assert.equal(args.p_demat_id, id);
     if (rejectWrite) return json({ code: '42501', message: 'Permission denied' }, 403);
-    const args = route.request().postDataJSON();
-    assert.equal(args.p_demat_id, demats.length ? id : null);
-    if (args.p_pan !== null) savedPan = args.p_pan;
-    if (args.p_remove_pan) savedPan = null;
     demats.splice(0, demats.length, { id, holder: args.p_holder_name, demat: 'Demat', broker: '', designation: 'friend' });
-    return json(id);
+    return json(editing ? null : id);
   });
 
   await page.goto(origin + '/investments/ipo/demats');
   await signIn(page);
   await page.getByRole('button', { name: 'Add new account', exact: true }).click();
   const dialog = page.getByRole('dialog');
-  const edit = page.getByRole('button', { name: 'Edit Test holder' });
   await dialog.getByLabel('Account holder name').fill('Test holder');
-  const input = dialog.getByLabel('PAN (optional)');
-  assert.equal(await input.getAttribute('type'), 'password');
-  await input.fill('bad');
+  assert.equal(await dialog.getByLabel(/\bPAN\b/i).count(), 0);
   await dialog.getByRole('button', { name: 'Save account' }).click();
-  await dialog.getByRole('alert').getByText(/five letters/).waitFor();
-  assert.equal(writes, 0);
-  await input.fill('zzzzz0000z');
-  await dialog.getByRole('button', { name: 'Save account' }).click();
+  const edit = page.getByRole('button', { name: 'Edit Test holder' });
   await edit.waitFor();
-  assert.equal(savedPan, 'ZZZZZ0000Z');
 
   await page.reload();
   await edit.click();
-  await dialog.getByText('PAN saved · hidden').waitFor();
-  await dialog.getByRole('button', { name: 'Save changes' }).click();
-  await dialog.waitFor({ state: 'hidden' });
-  assert.equal(savedPan, 'ZZZZZ0000Z');
-  await edit.click();
-  await dialog.getByRole('button', { name: 'Replace PAN' }).click();
-  await dialog.getByLabel('New PAN').fill('ZZZZZ0001Z');
+  assert.equal(await dialog.getByLabel(/\bPAN\b/i).count(), 0);
+  await dialog.getByLabel('Account holder name').fill('Corrected holder');
   rejectWrite = true;
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   await dialog.getByRole('alert').waitFor();
-  assert.equal(savedPan, 'ZZZZZ0000Z');
+  assert.equal(demats[0].holder, 'Test holder');
   rejectWrite = false;
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   await dialog.waitFor({ state: 'hidden' });
-  assert.equal(savedPan, 'ZZZZZ0001Z');
-
-  await edit.click();
-  await dialog.getByRole('button', { name: 'Remove PAN' }).click();
-  await dialog.getByRole('button', { name: 'Keep saved PAN' }).click();
-  await dialog.getByRole('button', { name: 'Remove PAN' }).click();
-  await dialog.getByRole('button', { name: 'Save changes' }).click();
-  await dialog.waitFor({ state: 'hidden' });
-  assert.equal(savedPan, null);
   await page.reload();
-  await edit.click();
-  await dialog.getByLabel('PAN (optional)').waitFor();
-  assert.equal(reveals, 0);
-  const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
-  assert.doesNotMatch(stored, /ZZZZZ000[01]Z/i);
+  await page.getByRole('button', { name: 'Edit Corrected holder' }).waitFor();
+  assert.ok(rpcCalls.every((name) => !/demat.*pan/i.test(name)));
 });
 
 test('IPO details lets you add another application to the same listing before allotment', { timeout: 120000 }, async (t) => {

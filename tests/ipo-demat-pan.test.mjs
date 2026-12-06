@@ -8,8 +8,9 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 const directory = new URL('../supabase/migrations/', import.meta.url);
 const splitMigration = '20261129190000_separate_finance_and_investment_schemas.sql';
 const removeLookupMigration = '20261206120000_remove_ipo_allotment_lookup.sql';
+const removePanMigration = '20261206150000_remove_demat_pan_storage.sql';
 
-test('demat PAN storage and owner access through the production RPCs', async (t) => {
+test('demat PAN retirement deletes encrypted values and keeps demat accounts', async (t) => {
   const migrations = (await readdir(directory)).filter(name => name.endsWith('.sql')).sort();
   for (const schema of ['public', ...(migrations.includes(splitMigration) ? ['investment'] : [])]) {
     await t.test(schema + ' IPO schema', async t => {
@@ -32,7 +33,7 @@ test('demat PAN storage and owner access through the production RPCs', async (t)
       `);
       await db.query('INSERT INTO auth.users (id,email) VALUES($1,$2)', [randomUUID(), 'bukkasaivinith@gmail.com']);
       for (const name of migrations) {
-        if (name === removeLookupMigration) continue;
+        if (name === removeLookupMigration || name === removePanMigration) continue;
         if (schema === 'public' && name === splitMigration) continue;
         await db.exec(await readFile(new URL(name, directory), 'utf8'));
       }
@@ -64,9 +65,10 @@ test('demat PAN storage and owner access through the production RPCs', async (t)
       // Only Vault's key-management API is a test double. Actual PAN data uses real pgcrypto.
       await db.exec(`
         CREATE SCHEMA vault; REVOKE ALL ON SCHEMA vault FROM PUBLIC, anon, authenticated;
-        CREATE TABLE vault.decrypted_secrets (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE, decrypted_secret text NOT NULL);
+        CREATE TABLE vault.secrets (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE, secret text NOT NULL);
+        CREATE VIEW vault.decrypted_secrets AS SELECT id, name, secret AS decrypted_secret FROM vault.secrets;
         CREATE FUNCTION vault.create_secret(text,text,text) RETURNS uuid LANGUAGE sql AS $$
-          INSERT INTO vault.decrypted_secrets(name,decrypted_secret) VALUES ($2,$1) RETURNING id
+          INSERT INTO vault.secrets(name,secret) VALUES ($2,$1) RETURNING id
         $$;
       `);
       await login(owner);
@@ -134,8 +136,19 @@ test('demat PAN storage and owner access through the production RPCs', async (t)
       await save(legacy,'Saved without PAN',second);
       assert.equal(await status(legacy),true);
       await db.exec('RESET ROLE');
+      await db.query("SELECT vault.create_secret('fixture unrelated secret', 'unrelated_key', '')");
+      await db.exec(await readFile(new URL(removePanMigration, directory), 'utf8'));
+      assert.equal(await scalar("SELECT to_regclass('app_security.ipo_demat_pans')"), null);
+      assert.equal(await scalar("SELECT count(*)::int FROM vault.secrets WHERE name = 'ipo_demat_pan_encryption_key_v1'"), 0);
+      assert.equal(await scalar("SELECT count(*)::int FROM vault.secrets WHERE name = 'unrelated_key'"), 1);
+      await login(owner);
+      assert.equal((await portfolio()).demat_accounts.some((demat) => demat.id === legacy), true);
+      await assert.rejects(status(legacy), { code: '42883' });
+      await assert.rejects(save(legacy, 'Disabled API', first), { code: '42883' });
+      await db.query('SELECT public.update_ipo_demat_account($1,$2,$3,$4,$5)', [legacy,'Retained holder','Trading','friend','Broker']);
+      assert.equal((await portfolio()).demat_accounts.find((demat) => demat.id === legacy)?.holder, 'Retained holder');
+      await db.exec('RESET ROLE');
       await db.query('UPDATE public.profiles SET deleted_at=now() WHERE id=$1',[owner]);
-      assert.equal(await scalar('SELECT count(*)::int FROM app_security.ipo_demat_pans WHERE user_id=$1',[owner]),0);
     });
   }
 });
