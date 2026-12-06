@@ -130,8 +130,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   if (!checked) return <AuthShell><p className="auth-status"><Loader2 size={18} className="auth-spin" /> Checking your session</p></AuthShell>;
   if (recovery) return <NewPasswordForm key={recovery.sessionId} recovery={recovery} onComplete={async () => {
-    try { await endFinanceSession(); }
-    finally { await closeFinanceSession('global'); }
+    await endFinanceSession().catch(() => {});
+    await closeFinanceSession('global');
     setRecovery(null);
     setNotice('Your password has been updated. Sign in with your new password.');
   }} />;

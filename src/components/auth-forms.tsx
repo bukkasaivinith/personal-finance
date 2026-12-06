@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, IndianRupee, Loader2, Mail, ShieldCheck } from 'lucide-react';
 import { isFinancePhoneApp } from '@/lib/phone-runtime';
 import { mobilePath } from '@/lib/navigation';
-import { PASSWORD_MIN_LENGTH, PROFILE_NAME_MAX_LENGTH, createAccount, isValidEmail, isValidProfileName, resendSignupConfirmation, saveCurrentFinanceProfileName, sendPasswordReset, signIn, updatePassword, type PasswordRecoverySession } from '@/lib/auth-api';
+import { PASSWORD_REQUIREMENTS, PROFILE_NAME_MAX_LENGTH, createAccount, isValidEmail, isValidNewPassword, isValidProfileName, resendSignupConfirmation, saveCurrentFinanceProfileName, sendPasswordReset, signIn, updatePassword, type PasswordRecoverySession } from '@/lib/auth-api';
 import './auth-signup.css';
 
 export function AuthShell({ children, variant }: { children: ReactNode; variant?: 'signup' }) {
@@ -92,7 +92,7 @@ export function CreateAccountForm({ onBack }: { onBack: () => void }) {
   const emailField = useRef<HTMLInputElement>(null);
   const focusEmail = useRef(false);
   const passwordsMatch = confirm !== '' && password === confirm;
-  const passwordIsLongEnough = password.length >= PASSWORD_MIN_LENGTH;
+  const passwordIsValid = isValidNewPassword(password);
   const passwordMismatch = confirm !== '' && !passwordsMatch;
 
   useEffect(() => {
@@ -111,7 +111,7 @@ export function CreateAccountForm({ onBack }: { onBack: () => void }) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting.current || !passwordsMatch) return;
+    if (submitting.current || !passwordsMatch || !passwordIsValid) return;
     const address = email.trim();
     if (!isValidProfileName(firstName) || !isValidProfileName(lastName)) {
       setError('Enter your first name and last name.');
@@ -119,10 +119,6 @@ export function CreateAccountForm({ onBack }: { onBack: () => void }) {
     }
     if (!isValidEmail(address)) {
       setError('Enter a valid email address.');
-      return;
-    }
-    if (!passwordIsLongEnough) {
-      setError(`Use at least ${PASSWORD_MIN_LENGTH} characters for your password.`);
       return;
     }
     submitting.current = true;
@@ -222,18 +218,18 @@ export function CreateAccountForm({ onBack }: { onBack: () => void }) {
         </div>
         <div className="signup-fields signup-passwords">
           <PasswordInput id="create-password" label="Password" value={password} onChange={setPassword} placeholder="Create a password"
-            autoComplete="new-password" disabled={loading} describedBy="signup-password-length" required />
+            autoComplete="new-password" disabled={loading} describedBy="signup-password-requirements" required />
           <PasswordInput id="create-confirm-password" label="Confirm password" value={confirm} onChange={setConfirm} placeholder="Repeat password"
             autoComplete="new-password" disabled={loading} describedBy={passwordMismatch ? 'signup-password-mismatch' : undefined} invalid={passwordMismatch} required />
         </div>
         <div className="signup-password-feedback">
-          <p id="signup-password-length" className={passwordIsLongEnough ? 'signup-help signup-valid' : 'signup-help'}>
-            {passwordIsLongEnough && <Check size={14} aria-hidden="true" />} At least {PASSWORD_MIN_LENGTH} characters
+          <p id="signup-password-requirements" className={passwordIsValid ? 'signup-help signup-valid' : 'signup-help'}>
+            {passwordIsValid && <Check size={14} aria-hidden="true" />} {PASSWORD_REQUIREMENTS}
           </p>
           {passwordMismatch && <p id="signup-password-mismatch" className="signup-help signup-invalid" role="alert">The passwords do not match.</p>}
         </div>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="auth-button" type="submit" disabled={loading || !passwordsMatch}>
+        <button className="auth-button" type="submit" disabled={loading || !passwordsMatch || !passwordIsValid}>
           {loading ? <><Loader2 size={17} className="auth-spin" aria-hidden="true" /> Creating account…</>
             : <>Create account <ArrowRight size={17} aria-hidden="true" /></>}
         </button>
@@ -264,11 +260,14 @@ export function NewPasswordForm({ recovery, onComplete }: { recovery: PasswordRe
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const valid = password.length >= PASSWORD_MIN_LENGTH && password === confirm;
+  const submitting = useRef(false);
+  const valid = isValidNewPassword(password) && password === confirm;
+  const mismatch = confirm !== '' && password !== confirm;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!valid || loading) return;
+    if (!valid || submitting.current) return;
+    submitting.current = true;
     setLoading(true);
     setError('');
     try {
@@ -276,6 +275,7 @@ export function NewPasswordForm({ recovery, onComplete }: { recovery: PasswordRe
       await onComplete();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'We could not update your password.');
+      submitting.current = false;
       setLoading(false);
     }
   };
@@ -285,15 +285,15 @@ export function NewPasswordForm({ recovery, onComplete }: { recovery: PasswordRe
     <div className="auth-heading">
       <h1>Choose a new password</h1>
       {recovery.email && <p>Resetting the password for {recovery.email}.</p>}
-      <p>Use at least {PASSWORD_MIN_LENGTH} characters. Longer passphrases are stronger.</p>
+      <p id="reset-password-requirements">{PASSWORD_REQUIREMENTS}</p>
     </div>
-    <form className="auth-form" onSubmit={submit}>
+    <form className="auth-form" onSubmit={submit} onChange={() => { if (error) setError(''); }}>
       <PasswordInput id="new-password" label="New password" value={password} onChange={setPassword}
-        placeholder="At least 12 characters" autoComplete="new-password" disabled={loading} />
+        placeholder="Enter a new password" autoComplete="new-password" disabled={loading} describedBy="reset-password-requirements" required />
       <PasswordInput id="confirm-password" label="Confirm new password" value={confirm} onChange={setConfirm}
-        placeholder="Re-enter your password" autoComplete="new-password" disabled={loading} />
-      {password.length > 0 && password.length < PASSWORD_MIN_LENGTH && <p className="auth-hint">Your password needs at least {PASSWORD_MIN_LENGTH} characters.</p>}
-      {confirm && confirm !== password && <p className="form-error" role="alert">The passwords do not match.</p>}
+        placeholder="Re-enter your password" autoComplete="new-password" disabled={loading} invalid={mismatch}
+        describedBy={mismatch ? 'reset-password-mismatch' : undefined} required />
+      {mismatch && <p id="reset-password-mismatch" className="form-error" role="alert">The passwords do not match.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="auth-button" type="submit" disabled={!valid || loading}>{loading ? 'Updating password' : 'Update password'}</button>
     </form>

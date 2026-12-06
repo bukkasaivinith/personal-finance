@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { PasswordInput } from '@/components/auth-forms';
-import { changeFinancePassword, PASSWORD_MIN_LENGTH } from '@/lib/auth-api';
+import { changeFinancePassword, isValidNewPassword, PASSWORD_REQUIREMENTS } from '@/lib/auth-api';
 
 export function ChangePasswordSettings() {
   const [current, setCurrent] = useState('');
@@ -17,7 +17,7 @@ export function ChangePasswordSettings() {
     if (submitting.current) return;
     setSaved(false);
     if (!current) return setError('Enter your current password.');
-    if (password.length < PASSWORD_MIN_LENGTH) return setError('Use at least 12 characters for your new password.');
+    if (!isValidNewPassword(password)) return setError('Your new password does not meet the requirements.');
     if (current === password) return setError('Choose a new password that differs from your current password.');
     if (password !== confirmation) return setError('Your new passwords do not match.');
 
@@ -40,11 +40,15 @@ export function ChangePasswordSettings() {
 
   return <section className="surface-card settings-card" aria-labelledby="change-password-title">
     <div className="card-title-row"><div><h3 id="change-password-title"><LockKeyhole size={16} /> Change password</h3></div></div>
-    <form className="auth-form settings-password-form" onSubmit={submit}>
+    <form className="auth-form settings-password-form" onSubmit={submit} onChange={() => {
+      if (error) setError('');
+      if (saved) setSaved(false);
+    }}>
       <PasswordInput id="settings-current-password" label="Current password" value={current} onChange={setCurrent}
         placeholder="" autoComplete="current-password" disabled={saving} />
       <PasswordInput id="settings-new-password" label="New password" value={password} onChange={setPassword}
-        placeholder="At least 12 characters" autoComplete="new-password" disabled={saving} />
+        placeholder="" autoComplete="new-password" disabled={saving} describedBy="settings-password-requirements" />
+      <p id="settings-password-requirements" className="auth-hint">{PASSWORD_REQUIREMENTS}</p>
       <PasswordInput id="settings-confirm-password" label="Confirm new password" value={confirmation} onChange={setConfirmation}
         placeholder="" autoComplete="new-password" disabled={saving} />
       {error ? <p className="form-error" role="alert">{error}</p> : null}

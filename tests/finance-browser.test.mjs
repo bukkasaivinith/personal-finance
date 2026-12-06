@@ -530,7 +530,8 @@ test('Settings verifies the current password and preserves the website session',
     refresh_token: 'verification-fixture-refresh',
   };
   const current = 'fixture-correct-current';
-  const next = 'fixture-different-password';
+  const next = 'Mint7!';
+  let rejectWrite = true;
   await page.route((url) => url.origin === api && /\/auth\/v1\/(token|user|logout)$/.test(url.pathname), (route) => {
     const req = route.request();
     const method = req.method();
@@ -548,7 +549,7 @@ test('Settings verifies the current password and preserves the website session',
       assert.equal(req.headers().authorization, 'Bearer ' + model.access_token);
       const { password, current_password } = req.postDataJSON();
       assert.deepEqual({ password, current_password }, { password: next, current_password: current });
-      return json(user);
+      return rejectWrite ? json({ msg: 'Fixture password update failed' }, 500) : json(user);
     }
     if (url.pathname.endsWith('/logout') && method === 'POST') {
       signedOutChecks += 1;
@@ -564,6 +565,12 @@ test('Settings verifies the current password and preserves the website session',
   const confirmation = form.getByLabel('Confirm new password', { exact: true });
   const submit = form.getByRole('button', { name: 'Update password' });
   await currentField.fill('fixture-wrong-password');
+  await newField.fill('Mint!!');
+  await confirmation.fill('Mint!!');
+  await submit.click();
+  await form.getByRole('alert').filter({ hasText: 'does not meet the requirements' }).waitFor();
+  assert.equal(attemptedChecks, 0);
+
   await newField.fill(next);
   await confirmation.fill('different-confirmation');
   await submit.click();
@@ -577,9 +584,14 @@ test('Settings verifies the current password and preserves the website session',
 
   await currentField.fill(current);
   await submit.click();
+  await form.getByRole('alert').filter({ hasText: 'We could not change your password.' }).waitFor();
+  assert.equal(await form.getByText('Password changed.', { exact: true }).count(), 0);
+  assert.equal(await currentField.inputValue(), current);
+  rejectWrite = false;
+  await submit.click();
   await form.getByText('Password changed.').waitFor();
-  assert.equal(writes, 1);
-  assert.equal(signedOutChecks, 1);
+  assert.equal(writes, 2);
+  assert.equal(signedOutChecks, 2);
   assert.equal(await newField.inputValue(), '');
   await page.reload();
   await form.waitFor();
@@ -1579,14 +1591,21 @@ test('matching passwords open a new private workspace without email confirmation
   await page.getByLabel('First name', { exact: true }).fill('New');
   await page.getByLabel('Last name', { exact: true }).fill('Member');
   await page.getByLabel('Email address', { exact: true }).fill(newUser.email);
-  await page.getByLabel('Password', { exact: true }).fill('fixture-password-do-not-use');
+  const password = page.getByLabel('Password', { exact: true });
+  await password.fill('Mint7!');
   const createAccount = page.getByRole('button', { name: 'Create account', exact: true });
   assert.equal(await createAccount.isDisabled(), true);
   const confirmPassword = page.getByLabel('Confirm password', { exact: true });
   await confirmPassword.fill('fixture-different-password');
   await page.getByRole('alert').getByText('The passwords do not match.').waitFor();
   assert.equal(await createAccount.isDisabled(), true);
-  await confirmPassword.fill('fixture-password-do-not-use');
+  for (const invalidPassword of ['Ab1!', 'Mint!!', 'Mint72']) {
+    await password.fill(invalidPassword);
+    await confirmPassword.fill(invalidPassword);
+    assert.equal(await createAccount.isDisabled(), true);
+  }
+  await password.fill('Mint7!');
+  await confirmPassword.fill('Mint7!');
   assert.equal(await page.getByText('The passwords do not match.').count(), 0);
   const signupEndpoint = (url) => url.origin === api && url.pathname === '/auth/v1/signup';
   for (const [code, status, message] of [
@@ -1614,6 +1633,7 @@ test('matching passwords open a new private workspace without email confirmation
   await createAccount.click();
   const signup = await signupRequest;
   assert.equal(signup.postDataJSON().email, newUser.email);
+  assert.equal(signup.postDataJSON().password, 'Mint7!');
   assert.deepEqual(signup.postDataJSON().data, newUser.user_metadata);
   assert.equal(new URL(signup.url()).searchParams.get('redirect_to'), origin);
   await waitForHeading(page, 'No transactions yet');
@@ -1660,8 +1680,8 @@ test('signup confirmation supports correcting the address and requesting another
   await page.getByLabel('Last name', { exact: true }).fill('Member');
   const email = page.getByLabel('Email address', { exact: true });
   await email.fill(pendingUser.email);
-  await page.getByLabel('Password', { exact: true }).fill('fixture-password-do-not-use');
-  await page.getByLabel('Confirm password', { exact: true }).fill('fixture-password-do-not-use');
+  await page.getByLabel('Password', { exact: true }).fill('Mint7!');
+  await page.getByLabel('Confirm password', { exact: true }).fill('Mint7!');
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
   const confirmation = page.getByRole('heading', { name: 'Check your email' });
   await confirmation.waitFor();
@@ -1692,8 +1712,8 @@ test('signup confirmation supports correcting the address and requesting another
   assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '');
   const createAccount = page.getByRole('button', { name: 'Create account', exact: true });
   assert.equal(await createAccount.isDisabled(), true);
-  await page.getByLabel('Password', { exact: true }).fill('fixture-password-do-not-use');
-  await page.getByLabel('Confirm password', { exact: true }).fill('fixture-password-do-not-use');
+  await page.getByLabel('Password', { exact: true }).fill('Mint7!');
+  await page.getByLabel('Confirm password', { exact: true }).fill('Mint7!');
   await createAccount.click();
   await confirmation.waitFor();
   await page.getByText('corrected@example.test', { exact: true }).waitFor();
@@ -1714,9 +1734,19 @@ test('a password recovery link only resets its account with another signed-in ta
   await recoveryTab.goto(origin + '/transactions');
   await recoveryTab.getByRole('button', { name: 'Forgot password?', exact: true }).click();
   await recoveryTab.getByLabel('Email address', { exact: true }).fill(recoveryUser.email);
+  const recoverEndpoint = (url) => url.origin === api && url.pathname === '/auth/v1/recover';
+  await recoveryTab.route(recoverEndpoint, (route) => route.request().method() !== 'POST'
+    ? route.fallback()
+    : route.fulfill({ status: 504, json: { msg: 'Fixture recovery timeout' }, headers: { 'access-control-allow-origin': '*' } }));
+  const sendLink = recoveryTab.getByRole('button', { name: 'Send reset link', exact: true });
+  await sendLink.click();
+  await recoveryTab.getByRole('alert').filter({ hasText: 'The reset request timed out.' }).waitFor();
+  await recoveryTab.unroute(recoverEndpoint);
   const requestLink = recoveryTab.waitForRequest((request) => new URL(request.url()).pathname === '/auth/v1/recover' && request.method() === 'POST');
-  await recoveryTab.getByRole('button', { name: 'Send reset link', exact: true }).click();
-  assert.equal((await requestLink).postDataJSON().email, recoveryUser.email);
+  await sendLink.click();
+  const recoveryRequest = await requestLink;
+  assert.equal(recoveryRequest.postDataJSON().email, recoveryUser.email);
+  assert.equal(new URL(recoveryRequest.url()).searchParams.get('redirect_to'), origin);
   await recoveryTab.getByRole('status').filter({ hasText: 'a reset link is on its way' }).waitFor();
 
   const fragment = new URLSearchParams({
@@ -1730,12 +1760,21 @@ test('a password recovery link only resets its account with another signed-in ta
   assert.ok(!rpcPaths.some(([name, path]) => name === 'get_finance_transaction_page' && path === '/'));
   assert.equal(await page.getByRole('heading', { name: 'Choose a new password' }).count(), 0);
 
-  await recoveryTab.getByLabel('New password', { exact: true }).fill('fixture-recovery-password');
-  await recoveryTab.getByLabel('Confirm new password', { exact: true }).fill('fixture-recovery-password');
+  const newPassword = recoveryTab.getByLabel('New password', { exact: true });
+  const confirmNewPassword = recoveryTab.getByLabel('Confirm new password', { exact: true });
+  const submitReset = recoveryTab.getByRole('button', { name: 'Update password', exact: true });
+  await newPassword.fill('Mint72');
+  await confirmNewPassword.fill('Mint72');
+  assert.equal(await submitReset.isDisabled(), true);
+  await newPassword.fill('Mint7!');
+  await confirmNewPassword.fill('Mint7!');
   const updatePassword = recoveryTab.waitForRequest((request) => new URL(request.url()).pathname === '/auth/v1/user' && request.method() === 'PUT');
-  await recoveryTab.getByRole('button', { name: 'Update password', exact: true }).click();
-  assert.equal((await updatePassword).headers().authorization, 'Bearer ' + recoverySession.access_token);
+  await submitReset.click();
+  const recoveryUpdate = await updatePassword;
+  assert.equal(recoveryUpdate.headers().authorization, 'Bearer ' + recoverySession.access_token);
+  assert.equal(recoveryUpdate.postDataJSON().password, 'Mint7!');
   await waitForHeading(recoveryTab, 'Welcome back');
+  await recoveryTab.getByRole('status').filter({ hasText: 'Sign in with your new password.' }).waitFor();
   await page.getByText(transaction.name, { exact: true }).first().waitFor({ timeout: 5000 });
   assert.equal(await page.getByRole('heading', { name: 'Choose a new password' }).count(), 0);
 });

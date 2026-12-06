@@ -3,7 +3,9 @@ import { publicApiError } from '@/lib/public-api-error';
 import { endFinanceSession } from '@/lib/session-api';
 import { browserSessionId } from '@/lib/session-identity';
 
-export const PASSWORD_MIN_LENGTH = 12;
+const PASSWORD_MIN_LENGTH = 6;
+const PASSWORD_SYMBOLS = "!@#$%^&*()_+-=[]{};'\\:\"|<>?,./`~";
+export const PASSWORD_REQUIREMENTS = `Use at least ${PASSWORD_MIN_LENGTH} characters, including a number and a symbol.`;
 export const PROFILE_NAME_MAX_LENGTH = 80;
 
 export type CurrentFinanceProfile = {
@@ -17,6 +19,13 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function isValidEmail(value: string): boolean {
   return value.length <= 254 && EMAIL_PATTERN.test(value);
+}
+
+export function isValidNewPassword(password: string): boolean {
+  const characters = [...password];
+  return characters.length >= PASSWORD_MIN_LENGTH
+    && /[0-9]/.test(password)
+    && characters.some((character) => PASSWORD_SYMBOLS.includes(character));
 }
 
 export function isValidProfileName(value: string): boolean {
@@ -45,6 +54,7 @@ async function recordAuthenticatedActivity(action: 'signed_in' | 'signed_out'): 
 }
 
 export async function createAccount(email: string, password: string, firstName: string, lastName: string): Promise<boolean> {
+  if (!isValidNewPassword(password)) throw new Error(PASSWORD_REQUIREMENTS);
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
@@ -70,7 +80,7 @@ export async function createAccount(email: string, password: string, firstName: 
     case 'email_address_invalid':
       throw new Error('Use a valid email address that can receive messages.');
     case 'weak_password':
-      throw new Error('Choose a stronger password with at least 12 characters.');
+      throw new Error('Choose a stronger password.');
     default:
       if (error.status === 429) throw new Error('Too many sign-up attempts. Wait a few minutes and try again.');
       if (!error.status || error.status >= 500) {
@@ -135,10 +145,14 @@ export async function signIn(email: string, password: string): Promise<void> {
 export async function sendPasswordReset(email: string): Promise<void> {
   const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
   if (error?.status === 429) throw new Error('Please wait before requesting another link.');
+  if (error?.code === 'request_timeout' || error?.status === 504) {
+    throw new Error('The reset request timed out. Check your inbox and spam folder before trying again.');
+  }
   if (error) throw new Error('We could not send the reset link. Please try again.');
 }
 
 export async function changeFinancePassword(currentPassword: string, newPassword: string): Promise<void> {
+  if (!isValidNewPassword(newPassword)) throw new Error(PASSWORD_REQUIREMENTS);
   const { data: { session }, error } = await supabase.auth.getSession();
   const sessionId = session && browserSessionId(session.access_token);
   if (error || !sessionId || !session?.user.email) throw new Error('Please sign in again to change your password.');
@@ -179,6 +193,7 @@ export type PasswordRecoverySession = {
 };
 
 export async function updatePassword(password: string, recovery: PasswordRecoverySession): Promise<void> {
+  if (!isValidNewPassword(password)) throw new Error(PASSWORD_REQUIREMENTS);
   const { data, error: sessionError } = await supabase.auth.getSession();
   const session = data.session;
   if (sessionError || !session || session.user.id !== recovery.userId
@@ -186,7 +201,9 @@ export async function updatePassword(password: string, recovery: PasswordRecover
     throw new Error('This password reset session expired or changed. Open a new reset link.');
   }
   const { error } = await supabase.auth.updateUser({ password });
-  if (error) throw new Error('We could not update your password. Request a new reset link and try again.');
+  if (error?.code === 'weak_password') throw new Error('Choose a stronger new password.');
+  if (error?.code === 'same_password') throw new Error('Choose a new password that differs from your previous password.');
+  if (error) throw new Error('We could not update your password. Please try again.');
 }
 
 export async function closeFinanceSession(scope: 'local' | 'global' = 'local'): Promise<void> {
