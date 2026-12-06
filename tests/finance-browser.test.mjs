@@ -1721,7 +1721,110 @@ test('signup confirmation supports correcting the address and requesting another
   await waitForHeading(page, 'Welcome back');
 });
 
-test('a password recovery link only resets its account with another signed-in tab open', { timeout: 120000 }, async (t) => {
+test('an administrator issues a temporary password and the user must change it to open the workspace', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page, rpcCalls } = await newPage(browser);
+  const { page: adminPage } = await newPage(browser);
+  const request = { id: fixtureId, email: user.email, requested_at: '2026-12-06T10:00:00Z' };
+  const temporary = 'Temporary7!Fixture';
+  const permanent = 'Mint7!';
+  let pending = false;
+  let locked = false;
+  let rejectIssue = true;
+  let rejectReplacement = true;
+  const respond = (route, json, status = 200) => route.fulfill({ status, json, headers: { 'access-control-allow-origin': '*' } });
+
+  await page.route('**/rest/v1/rpc/*', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const name = new URL(route.request().url()).pathname.split('/').at(-1);
+    if (name === 'request_finance_password_reset') {
+      assert.deepEqual(route.request().postDataJSON(), { p_email: request.email });
+      pending = true;
+      return respond(route, null);
+    }
+    if (name === 'can_open_finance_workspace') return respond(route, !locked);
+    if (name === 'get_finance_temporary_password') return respond(route, [{ request_id: request.id, expired: false }]);
+    return route.fallback();
+  });
+  await adminPage.route('**/rest/v1/rpc/*', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const name = new URL(route.request().url()).pathname.split('/').at(-1);
+    if (name === 'get_current_finance_profile') return respond(route,
+      [{ id: fixtureId, email: user.email, first_name: 'Admin', last_name: 'Example', is_admin: true }]);
+    if (name === 'list_platform_users' || name === 'list_platform_user_counts' || name === 'platform_habit_counts') return respond(route, []);
+    if (name === 'list_finance_password_reset_requests') return respond(route, pending ? [request] : []);
+    return route.fallback();
+  });
+  await adminPage.route('**/functions/v1/finance-password-reset', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    assert.deepEqual(route.request().postDataJSON(), { action: 'issue', requestId: request.id });
+    assert.equal(pending, true);
+    if (rejectIssue) return respond(route, { error: 'Fixture could not set the temporary password.' }, 409);
+    pending = false;
+    locked = true;
+    return respond(route, { password: temporary });
+  });
+  await page.route('**/functions/v1/finance-password-reset', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    assert.deepEqual(route.request().postDataJSON(), { action: 'complete', currentPassword: temporary, newPassword: permanent });
+    assert.equal(locked, true);
+    if (rejectReplacement) return respond(route, { error: 'Fixture could not replace the temporary password.' }, 409);
+    locked = false;
+    return respond(route, { updated: true });
+  });
+
+  await page.goto(origin + '/transactions');
+  await page.getByRole('button', { name: 'Forgot password?', exact: true }).click();
+  await page.getByLabel('Email address', { exact: true }).fill(request.email);
+  await page.getByRole('button', { name: 'Request password reset', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: 'the administrator will review' }).waitFor();
+  await adminPage.goto(origin);
+  await signIn(adminPage);
+  await adminPage.getByRole('button', { name: 'Password reset requests', exact: true }).click();
+  await adminPage.getByRole('button', { name: 'Set temporary password', exact: true }).click();
+  const dialog = adminPage.getByRole('dialog');
+  const issue = dialog.getByRole('button', { name: 'Set temporary password', exact: true });
+  assert.equal(await issue.isDisabled(), true);
+  await dialog.getByRole('checkbox').check();
+  await issue.click();
+  await dialog.getByRole('alert').filter({ hasText: 'Fixture could not set' }).waitFor();
+  assert.equal(pending, true);
+  rejectIssue = false;
+  await issue.click();
+  const issuedPassword = dialog.getByRole('textbox', { name: 'Temporary password', exact: true });
+  await issuedPassword.waitFor();
+  assert.equal(await issuedPassword.inputValue(), temporary);
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await adminPage.getByText('No pending password reset requests.').waitFor();
+
+  async function signInWith(password) {
+    await page.getByLabel('Email address', { exact: true }).fill(request.email);
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Back to sign in', exact: true }).click();
+  await signInWith(temporary);
+  await waitForHeading(page, 'Replace your temporary password');
+  await page.goto(origin + '/transactions');
+  await waitForHeading(page, 'Replace your temporary password');
+  assert.ok(!rpcCalls.includes('get_finance_transaction_page'));
+  await page.getByLabel('Temporary password', { exact: true }).fill(temporary);
+  await page.getByLabel('New password', { exact: true }).fill(permanent);
+  await page.getByLabel('Confirm new password', { exact: true }).fill(permanent);
+  const update = page.getByRole('button', { name: 'Update password', exact: true });
+  await update.click();
+  await page.getByRole('alert').filter({ hasText: 'Fixture could not replace' }).waitFor();
+  assert.equal(locked, true);
+  rejectReplacement = false;
+  await update.click();
+  await waitForHeading(page, 'Welcome back');
+  await signInWith(permanent);
+  await page.locator('.sidebar').getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+  await page.goto(origin + '/transactions');
+  await page.getByText(transaction.name, { exact: true }).first().waitFor();
+});
+
+test('a previously sent recovery link only resets its account with another signed-in tab open', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const recoveryUser = { ...user, id: 'a0000000-0000-4000-8000-000000000002', email: 'recover@example.test' };
   const recoverySession = sessionFor(recoveryUser);
@@ -1732,23 +1835,6 @@ test('a password recovery link only resets its account with another signed-in ta
 
   const recoveryTab = await page.context().newPage();
   await recoveryTab.goto(origin + '/transactions');
-  await recoveryTab.getByRole('button', { name: 'Forgot password?', exact: true }).click();
-  await recoveryTab.getByLabel('Email address', { exact: true }).fill(recoveryUser.email);
-  const recoverEndpoint = (url) => url.origin === api && url.pathname === '/auth/v1/recover';
-  await recoveryTab.route(recoverEndpoint, (route) => route.request().method() !== 'POST'
-    ? route.fallback()
-    : route.fulfill({ status: 504, json: { msg: 'Fixture recovery timeout' }, headers: { 'access-control-allow-origin': '*' } }));
-  const sendLink = recoveryTab.getByRole('button', { name: 'Send reset link', exact: true });
-  await sendLink.click();
-  await recoveryTab.getByRole('alert').filter({ hasText: 'The reset request timed out.' }).waitFor();
-  await recoveryTab.unroute(recoverEndpoint);
-  const requestLink = recoveryTab.waitForRequest((request) => new URL(request.url()).pathname === '/auth/v1/recover' && request.method() === 'POST');
-  await sendLink.click();
-  const recoveryRequest = await requestLink;
-  assert.equal(recoveryRequest.postDataJSON().email, recoveryUser.email);
-  assert.equal(new URL(recoveryRequest.url()).searchParams.get('redirect_to'), origin);
-  await recoveryTab.getByRole('status').filter({ hasText: 'a reset link is on its way' }).waitFor();
-
   const fragment = new URLSearchParams({
     type: 'recovery', access_token: recoverySession.access_token, refresh_token: recoverySession.refresh_token,
     expires_in: '3600', token_type: 'bearer',

@@ -22,7 +22,8 @@ test('demat PAN storage and owner access through the production RPCs', async (t)
         CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
         CREATE SCHEMA auth; CREATE SCHEMA extensions;
         CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, created_at timestamptz DEFAULT now(),
-          email_confirmed_at timestamptz DEFAULT now(), last_sign_in_at timestamptz, raw_user_meta_data jsonb DEFAULT '{}');
+          email_confirmed_at timestamptz DEFAULT now(), last_sign_in_at timestamptz,
+          raw_user_meta_data jsonb DEFAULT '{}', raw_app_meta_data jsonb DEFAULT '{}');
         CREATE TABLE auth.sessions (id uuid PRIMARY KEY, user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
           created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), refreshed_at timestamptz, not_after timestamptz, user_agent text);
         CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from
 import type { Session } from '@supabase/supabase-js';
 import { Loader2 } from 'lucide-react';
 import { CompleteProfileForm, CreateAccountForm, ForgotPasswordForm, NewPasswordForm, SignInForm, AuthShell } from '@/components/auth-forms';
+import { ChangePasswordSettings } from '@/components/change-password-settings';
 import { claimWorkspace, closeFinanceSession, loadCurrentFinanceProfile, requireFinanceWorkspaceAccess, type CurrentFinanceProfile, type PasswordRecoverySession } from '@/lib/auth-api';
 import { CurrentFinanceProfileContext } from '@/lib/current-finance-profile';
 import { endFinanceSession, SESSION_ENDED_NOTICE, validateFinanceSession } from '@/lib/session-api';
@@ -23,6 +24,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const recovering = recovery !== null;
   const [signedOutPage, setSignedOutPage] = useState<'signIn' | 'forgot' | 'create'>('signIn');
   const [verifiedSessionId, setVerifiedSessionId] = useState<string | null>(null);
+  const [temporaryPassword, setTemporaryPassword] = useState<{ sessionId: string; expired: boolean } | null>(null);
   const sessionId = session ? browserSessionId(session.access_token) : null;
   const ready = sessionId !== null && verifiedSessionId === sessionId;
   const [error, setError] = useState('');
@@ -50,6 +52,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       if (event === 'SIGNED_OUT') {
         setRecovery(null);
         setVerifiedSessionId(null);
+        setTemporaryPassword(null);
         setProfile(null);
         setSignedOutPage('signIn');
       }
@@ -76,8 +79,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setError('');
     (async () => {
       try {
-        await requireFinanceWorkspaceAccess();
+        const access = await requireFinanceWorkspaceAccess();
         if (!active) return;
+        if (access !== 'open') {
+          setTemporaryPassword({ sessionId, expired: access === 'expired-password' });
+          return;
+        }
+        setTemporaryPassword(null);
         if (!await validateFinanceSession()) {
           if (active) await signOutEndedSession();
           return;
@@ -140,6 +148,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (signedOutPage === 'create') return <CreateAccountForm onBack={() => setSignedOutPage('signIn')} />;
     return <SignInForm notice={notice} onForgot={() => setSignedOutPage('forgot')} onCreateAccount={() => setSignedOutPage('create')} />;
   }
+  if (temporaryPassword && temporaryPassword.sessionId === sessionId) return <AuthShell>
+    {temporaryPassword.expired
+      ? <div className="auth-heading"><h1>Temporary password expired</h1><p>Sign out and use Forgot password? to request another one.</p></div>
+      : <>
+        <div className="auth-heading"><h1>Replace your temporary password</h1><p>Save a new password to open your workspace.</p></div>
+        <ChangePasswordSettings onTemporaryPasswordChanged={async () => {
+          setNotice('Password changed. Sign in with your new password.');
+          await closeFinanceSession();
+        }} />
+      </>}
+    <div className="auth-center"><button className="auth-link" onClick={() => void closeFinanceSession()}>Sign out</button></div>
+  </AuthShell>;
   if (error || !sessionId) return <AuthShell><BrandlessError message={error || 'Your session is unavailable. Please sign in again.'} /></AuthShell>;
   if (!ready || !profile || profile.id !== session.user.id) return openingWorkspace;
   if (profileNeedsName(profile)) return <CompleteProfileForm email={profile.email} onComplete={(firstName, lastName) => setProfile((current) => current ? { ...current, firstName, lastName } : current)} />;

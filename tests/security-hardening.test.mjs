@@ -17,7 +17,7 @@ test('administrator approval and attachment rate limits are enforced by the data
     CREATE TABLE auth.users (
       id uuid PRIMARY KEY, email text, created_at timestamptz DEFAULT now(),
       email_confirmed_at timestamptz DEFAULT now(), last_sign_in_at timestamptz DEFAULT now(),
-      raw_user_meta_data jsonb DEFAULT '{}'
+      raw_user_meta_data jsonb DEFAULT '{}', raw_app_meta_data jsonb DEFAULT '{}', encrypted_password text
     );
     CREATE TABLE auth.sessions (
       id uuid PRIMARY KEY, user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -168,6 +168,78 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.equal(await isActive(), false);
     await useSession(otherBrowser);
     assert.equal(await isActive(), false);
+  });
+
+  await t.test('temporary passwords revoke old sessions and lock private data until replacement', async () => {
+    await db.exec('RESET ROLE');
+    const account = await addUser('manual-reset@example.test');
+    const newSession = async () => {
+      await db.exec('RESET ROLE');
+      const sessionId = randomUUID();
+      await db.query('INSERT INTO auth.sessions (id, user_id, created_at) VALUES ($1, $2, clock_timestamp())',
+        [sessionId, account.userId]);
+      return { userId: account.userId, sessionId };
+    };
+    const request = async () => {
+      await db.exec('RESET ROLE');
+      await db.exec('SET ROLE anon');
+      await db.exec("SELECT public.request_finance_password_reset('MANUAL-RESET@example.test')");
+      await db.exec("SELECT public.request_finance_password_reset('manual-reset@example.test')");
+      await db.exec("SELECT public.request_finance_password_reset('unknown@example.test')");
+      await assert.rejects(db.query('SELECT * FROM public.list_finance_password_reset_requests()'), { code: '42501' });
+      await useSession(replacement);
+      const { rows } = await db.query('SELECT * FROM public.list_finance_password_reset_requests()');
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].user_id, account.userId);
+      return rows[0].id;
+    };
+    // The Auth admin API saves the password followed by application metadata in one transaction.
+    const authWrite = async (action, requestId, hash) => {
+      await db.exec('RESET ROLE');
+      await db.transaction(async (tx) => {
+        await tx.query('UPDATE auth.users SET encrypted_password = $2 WHERE id = $1', [account.userId, hash]);
+        await tx.query('UPDATE auth.users SET raw_app_meta_data = $2 WHERE id = $1', [account.userId, {
+          finance_password_reset_command: { action, request_id: requestId },
+        }]);
+      });
+    };
+
+    await useSession(account);
+    await db.exec("INSERT INTO public.accounts (user_id, name, opening_balance_date) VALUES (auth.uid(), 'Private reset account', CURRENT_DATE)");
+    await assert.rejects(db.query('SELECT * FROM public.list_finance_password_reset_requests()'), { code: '42501' });
+    const first = await request();
+    await authWrite('issue', first, 'fixture-temporary-hash');
+    assert.deepEqual(await scalar('SELECT raw_app_meta_data FROM auth.users WHERE id = $1', [account.userId]), {});
+    await assert.rejects(authWrite('issue', first, 'duplicate-hash'), /reset request unavailable/i);
+    assert.equal(await scalar('SELECT encrypted_password FROM auth.users WHERE id = $1', [account.userId]), 'fixture-temporary-hash');
+
+    await useSession(account);
+    assert.equal(await scalar('SELECT public.can_open_finance_workspace()'), false);
+    assert.deepEqual((await db.query('SELECT * FROM public.get_finance_temporary_password()')).rows, []);
+    const temporary = await newSession();
+    await useSession(temporary);
+    assert.deepEqual((await db.query('SELECT * FROM public.get_finance_temporary_password()')).rows, [{ request_id: first, expired: false }]);
+    assert.equal(Number(await scalar("SELECT count(*) FROM public.accounts WHERE name = 'Private reset account'")), 0);
+    await assert.rejects(db.query('SELECT public.athlete_get_dashboard()'), { code: '28000' });
+    await assert.rejects(db.query("SELECT public.get_finance_scope('forms')"), { code: '28000' });
+
+    await db.exec('RESET ROLE');
+    await db.query("UPDATE app_security.temporary_passwords SET expires_at = now() - interval '1 second' WHERE user_id = $1", [account.userId]);
+    await useSession(temporary);
+    assert.equal(await scalar('SELECT expired FROM public.get_finance_temporary_password()'), true);
+    await assert.rejects(authWrite('complete', first, 'expired-hash'), /temporary password reset unavailable/i);
+    const second = await request();
+    await authWrite('issue', second, 'second-temporary-hash');
+    await assert.rejects(authWrite('complete', first, 'stale-hash'), /temporary password reset unavailable/i);
+    const current = await newSession();
+    await useSession(current);
+    assert.equal(await scalar('SELECT public.validate_current_single_device_session()'), false);
+    await authWrite('complete', second, 'fixture-permanent-hash');
+    await useSession(current);
+    assert.equal(await scalar('SELECT public.can_open_finance_workspace()'), false);
+    await useSession(await newSession());
+    assert.equal(await scalar('SELECT public.can_open_finance_workspace()'), true);
+    assert.equal(Number(await scalar("SELECT count(*) FROM public.accounts WHERE name = 'Private reset account'")), 1);
   });
 
   await t.test('available account balances track savings, posted expenses and IPO commitments', async () => {

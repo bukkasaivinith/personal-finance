@@ -1,9 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { PasswordInput } from '@/components/auth-forms';
-import { changeFinancePassword, isValidNewPassword, PASSWORD_REQUIREMENTS } from '@/lib/auth-api';
+import { changeFinancePassword, isValidNewPassword, PASSWORD_REQUIREMENTS, replaceTemporaryPassword } from '@/lib/auth-api';
 
-export function ChangePasswordSettings() {
+export function ChangePasswordSettings({ onTemporaryPasswordChanged }: { onTemporaryPasswordChanged?: () => Promise<void> } = {}) {
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -16,7 +16,7 @@ export function ChangePasswordSettings() {
     event.preventDefault();
     if (submitting.current) return;
     setSaved(false);
-    if (!current) return setError('Enter your current password.');
+    if (!current) return setError(onTemporaryPasswordChanged ? 'Enter your temporary password.' : 'Enter your current password.');
     if (!isValidNewPassword(password)) return setError('Your new password does not meet the requirements.');
     if (current === password) return setError('Choose a new password that differs from your current password.');
     if (password !== confirmation) return setError('Your new passwords do not match.');
@@ -25,7 +25,12 @@ export function ChangePasswordSettings() {
     setSaving(true);
     setError('');
     try {
-      await changeFinancePassword(current, password);
+      if (onTemporaryPasswordChanged) {
+        await replaceTemporaryPassword(current, password);
+        await onTemporaryPasswordChanged();
+      } else {
+        await changeFinancePassword(current, password);
+      }
       setCurrent('');
       setPassword('');
       setConfirmation('');
@@ -38,13 +43,13 @@ export function ChangePasswordSettings() {
     }
   }
 
-  return <section className="surface-card settings-card" aria-labelledby="change-password-title">
+  return <section className={onTemporaryPasswordChanged ? undefined : 'surface-card settings-card'} aria-labelledby="change-password-title">
     <div className="card-title-row"><div><h3 id="change-password-title"><LockKeyhole size={16} /> Change password</h3></div></div>
     <form className="auth-form settings-password-form" onSubmit={submit} onChange={() => {
       if (error) setError('');
       if (saved) setSaved(false);
     }}>
-      <PasswordInput id="settings-current-password" label="Current password" value={current} onChange={setCurrent}
+      <PasswordInput id="settings-current-password" label={onTemporaryPasswordChanged ? 'Temporary password' : 'Current password'} value={current} onChange={setCurrent}
         placeholder="" autoComplete="current-password" disabled={saving} />
       <PasswordInput id="settings-new-password" label="New password" value={password} onChange={setPassword}
         placeholder="" autoComplete="new-password" disabled={saving} describedBy="settings-password-requirements" />

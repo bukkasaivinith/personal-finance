@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, IndianRupee, Loader2, Mail, ShieldCheck } from 'lucide-react';
 import { isFinancePhoneApp } from '@/lib/phone-runtime';
 import { mobilePath } from '@/lib/navigation';
-import { PASSWORD_REQUIREMENTS, PROFILE_NAME_MAX_LENGTH, createAccount, isValidEmail, isValidNewPassword, isValidProfileName, resendSignupConfirmation, saveCurrentFinanceProfileName, sendPasswordReset, signIn, updatePassword, type PasswordRecoverySession } from '@/lib/auth-api';
+import { PASSWORD_REQUIREMENTS, PROFILE_NAME_MAX_LENGTH, createAccount, isValidEmail, isValidNewPassword, isValidProfileName, requestPasswordReset, resendSignupConfirmation, saveCurrentFinanceProfileName, signIn, updatePassword, type PasswordRecoverySession } from '@/lib/auth-api';
 import './auth-signup.css';
 
 export function AuthShell({ children, variant }: { children: ReactNode; variant?: 'signup' }) {
@@ -250,9 +250,40 @@ export function CompleteProfileForm({ email, onComplete }: { email: string; onCo
 }
 
 export function ForgotPasswordForm({ onBack }: { onBack: () => void }) {
-  const [email, setEmail] = useState(''); const [error, setError] = useState(''); const [sent, setSent] = useState(false); const [loading, setLoading] = useState(false);
-  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const value = email.trim(); if (!isValidEmail(value)) { setError('Enter a valid email address.'); return; } setLoading(true); setError(''); try { await sendPasswordReset(value); setSent(true); } catch (caught) { setError(caught instanceof Error ? caught.message : 'We could not send the reset link.'); } finally { setLoading(false); } };
-  return <AuthShell><Brand /><div className="auth-heading"><h1>Reset your password</h1><p>Enter your email and we will send a secure reset link.</p></div>{sent ? <p className="auth-notice" role="status">If that email is registered, a reset link is on its way. Check your inbox and spam folder.</p> : <form className="auth-form" onSubmit={submit} noValidate><div className="auth-field"><label htmlFor="reset-email">Email address</label><div className="auth-input"><input id="reset-email" type="email" autoComplete="email" maxLength={254} placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} disabled={loading} /></div></div>{error && <p className="form-error" role="alert">{error}</p>}<button className="auth-button" type="submit" disabled={loading}>{loading ? 'Sending link' : 'Send reset link'}</button></form>}<div className="auth-center"><button type="button" className="auth-link" onClick={onBack}>Back to sign in</button></div><Footer /></AuthShell>;
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
+  const [loading, setLoading] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading || sent) return;
+    const address = email.trim();
+    if (!isValidEmail(address)) { setError('Enter a valid email address.'); return; }
+    setLoading(true);
+    setError('');
+    try {
+      await requestPasswordReset(address);
+      setSent(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'We could not submit the reset request.');
+    } finally { setLoading(false); }
+  }
+  return <AuthShell>
+    <Brand />
+    <div className="auth-heading"><h1>Reset your password</h1><p>Enter your registered email to request a temporary password from the administrator.</p></div>
+    {sent ? <p className="auth-notice" role="status">If your account is eligible, the administrator will review the request and contact you privately.</p> :
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <div className="auth-field">
+          <label htmlFor="reset-email">Email address</label>
+          <div className="auth-input"><input id="reset-email" type="email" autoComplete="email" maxLength={254}
+            placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} disabled={loading} /></div>
+        </div>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <button className="auth-button" type="submit" disabled={loading}>{loading ? 'Submitting…' : 'Request password reset'}</button>
+      </form>}
+    <div className="auth-center"><button type="button" className="auth-link" onClick={onBack} disabled={loading}>Back to sign in</button></div>
+    <Footer />
+  </AuthShell>;
 }
 
 export function NewPasswordForm({ recovery, onComplete }: { recovery: PasswordRecoverySession; onComplete: () => Promise<void> }) {

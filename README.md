@@ -43,7 +43,7 @@ The build intentionally stops if either required environment variable is missing
    https://your-production-domain.vercel.app
    ```
 
-   Add the exact origin for each custom domain or trusted preview that will handle password resets. The app uses the origin of the page where the user requests the link.
+   Add the exact origin for each custom domain or trusted preview that will handle signup confirmation links.
 5. Redeploy after changing environment variables, then test sign-up/sign-in, password reset, and a create/read transaction flow.
 
 ## Database migrations
@@ -55,6 +55,13 @@ Apply [20261202110000_finance_companion_sessions.sql](supabase/migrations/202612
 Sign in with the same email and password on the website and installed app. Each device can stay signed in independently. A fresh website tab asks for sign-in. The app saves its own session across launches. Install it to your Home Screen on iPhone or Android to start on the transaction form at `/mobile`.
 
 Use **Settings → Change password** to update your password with your current password. Under the Supabase **Authentication → Sign In / Providers → Email** settings, enable **Require current password when updating** to enforce the same check on direct Auth requests. [Supabase password security](https://supabase.com/docs/guides/auth/password-security#require-current-password-when-changing-password)
+
+### Administrator password resets
+
+1. Apply [20261206140000_admin_password_resets.sql](supabase/migrations/20261206140000_admin_password_resets.sql) to the production Supabase project.
+2. From the project directory, deploy the Edge Function with `supabase functions deploy finance-password-reset --project-ref YOUR_PROJECT_REF --no-verify-jwt`. The function verifies the session with Supabase Auth and checks authorization with the caller's database permissions. It uses Supabase's Edge Function secrets for the privileged Auth operation. [Edge Function authorization](https://supabase.com/docs/guides/functions/auth) · [Edge Function secrets](https://supabase.com/docs/guides/functions/secrets)
+3. Deploy the matching frontend. Test **Forgot password?**, then open **Administration → Password reset requests**. Verify the account owner's identity using an established contact method, generate a temporary password, and copy it directly to a private message to that user. Issuing the password closes the request and revokes previous sessions. If the user needs another password, they can submit another request.
+4. Sign in as the test user with the temporary password. Only the password-change form should open. Replace the password and sign in again to verify normal access. The temporary password expires after 24 hours. The reset queue is for regular accounts. The pinned administrator needs their existing Supabase account recovery method.
 
 Filter off shows all accounts and remembers the selected accounts for the next time it is turned on.
 
@@ -79,7 +86,7 @@ If that migration has already been run, apply newer migrations in filename order
 2. Sign in once with the original account before opening registrations so it can finish claiming any eligible legacy records.
 3. In **Authentication → Sign In / Providers**, enable **Allow new users to sign up**. Keep **Confirm email** on to verify email ownership at signup. Turning it off allows immediate sign-in and marks the address confirmed automatically. [Supabase sign-up settings](https://supabase.com/docs/guides/auth/general-configuration)
 4. The website requires at least six characters, a number, and a symbol for signup, Settings password changes, and recovery. In Supabase's email provider settings, match the **Minimum password length** and review **Password requirements**. Hosted Supabase offers presets for additional server-side checks, including a preset that also requires uppercase and lowercase letters. [Supabase password security](https://supabase.com/docs/guides/auth/password-security)
-5. Set the **Site URL** to your production website and configure custom SMTP with a verified sender so confirmation and reset emails can reach your users. For Resend, use the server `smtp.resend.com` on port `465` and a sender on your verified domain. [Email delivery setup](https://supabase.com/docs/guides/auth/auth-smtp) · [Resend SMTP settings](https://resend.com/changelog/smtp-service)
+5. Set the **Site URL** to your production website and configure custom SMTP with a verified sender if signup confirmation emails need to reach users outside your Supabase team. For Resend, use the server `smtp.resend.com` on port `465` and a sender on your verified domain. **Forgot password?** uses the administrator queue. [Email delivery setup](https://supabase.com/docs/guides/auth/auth-smtp) · [Resend SMTP settings](https://resend.com/changelog/smtp-service)
 6. Deploy the frontend. Test **Create account** using an inbox you control, then verify sign-in, **Settings → Change password**, and **Forgot password?** through to signing in with the new password.
 
 ### Single-device session protection

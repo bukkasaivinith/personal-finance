@@ -2,6 +2,7 @@ import { clearFinanceTabSession, createPasswordCheckClient, supabase } from '@/l
 import { publicApiError } from '@/lib/public-api-error';
 import { endFinanceSession } from '@/lib/session-api';
 import { browserSessionId } from '@/lib/session-identity';
+import { FunctionsHttpError } from '@supabase/supabase-js';
 
 const PASSWORD_MIN_LENGTH = 6;
 const PASSWORD_SYMBOLS = "!@#$%^&*()_+-=[]{};'\\:\"|<>?,./`~";
@@ -128,8 +129,7 @@ export async function signIn(email: string, password: string): Promise<void> {
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (!error) {
     try {
-      await requireFinanceWorkspaceAccess();
-      await recordAuthenticatedActivity('signed_in');
+      if (await requireFinanceWorkspaceAccess() === 'open') await recordAuthenticatedActivity('signed_in');
     } catch (caught) {
       await closeFinanceSession();
       throw caught;
@@ -142,13 +142,31 @@ export async function signIn(email: string, password: string): Promise<void> {
   throw new Error('Email or password is incorrect.');
 }
 
-export async function sendPasswordReset(email: string): Promise<void> {
-  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
-  if (error?.status === 429) throw new Error('Please wait before requesting another link.');
-  if (error?.code === 'request_timeout' || error?.status === 504) {
-    throw new Error('The reset request timed out. Check your inbox and spam folder before trying again.');
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { error } = await supabase.rpc('request_finance_password_reset', { p_email: email });
+  if (error) throw new Error('We could not submit the reset request. Please try again.');
+}
+
+async function runPasswordReset<T>(body: object): Promise<T> {
+  const { data, error } = await supabase.functions.invoke<T>('finance-password-reset', { body });
+  if (error instanceof FunctionsHttpError) {
+    const result = await error.context.json().catch(() => null);
+    if (typeof result?.error === 'string') throw new Error(result.error);
   }
-  if (error) throw new Error('We could not send the reset link. Please try again.');
+  if (error || !data) throw new Error('Password recovery is unavailable. Please try again.');
+  return data;
+}
+
+export async function issueTemporaryPassword(requestId: string): Promise<string> {
+  const result = await runPasswordReset<{ password: string }>({ action: 'issue', requestId });
+  if (!result.password) throw new Error('Could not set the temporary password.');
+  return result.password;
+}
+
+export async function replaceTemporaryPassword(currentPassword: string, newPassword: string): Promise<void> {
+  if (!isValidNewPassword(newPassword)) throw new Error(PASSWORD_REQUIREMENTS);
+  const result = await runPasswordReset<{ updated: boolean }>({ action: 'complete', currentPassword, newPassword });
+  if (result.updated !== true) throw new Error('Could not change the temporary password.');
 }
 
 export async function changeFinancePassword(currentPassword: string, newPassword: string): Promise<void> {
@@ -233,11 +251,16 @@ export async function claimWorkspace(): Promise<void> {
   if (error) throw publicApiError(error, 'Could not complete the account request. Please try again.');
 }
 
-export async function requireFinanceWorkspaceAccess(): Promise<void> {
+export async function requireFinanceWorkspaceAccess(): Promise<'open' | 'change-password' | 'expired-password'> {
   const { data, error } = await supabase.rpc('can_open_finance_workspace');
   if (error?.code === 'PGRST202') throw new Error('The private workspace setup is pending in Supabase.');
   if (error) throw publicApiError(error, 'Could not complete the account request. Please try again.');
-  if (data !== true) throw new Error('This account cannot open a private workspace.');
+  if (data === true) return 'open';
+  const reset = await supabase.rpc('get_finance_temporary_password');
+  if (!reset.error && Array.isArray(reset.data) && reset.data[0]?.request_id) {
+    return reset.data[0].expired === true ? 'expired-password' : 'change-password';
+  }
+  throw new Error('This account cannot open a private workspace.');
 }
 
 export async function deleteCurrentFinanceAccount(): Promise<void> {

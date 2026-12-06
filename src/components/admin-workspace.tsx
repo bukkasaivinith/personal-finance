@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { signOut } from '@/lib/auth-api';
-import { BarChart3, CheckCircle2, Folder, IndianRupee, LogOut, PauseCircle, RefreshCw, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { BarChart3, CheckCircle2, Folder, IndianRupee, KeyRound, LogOut, PauseCircle, RefreshCw, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { AdminPasswordResets } from '@/components/admin-password-resets';
 import { Metric, ModalShell } from '@/components/ui';
 import './admin-workspace.css';
 
@@ -26,7 +27,7 @@ export function AdminWorkspace({ userId }: { userId: string }) {
   const [users, setUsers] = useState<User[]>([]);
   const [counts, setCounts] = useState<Counts[]>([]);
   const [habitCounts,setHabitCounts]=useState<{user_id:string;habit_count:number}[]|null>(null);
-  const [view, setView] = useState<'users' | 'analysis'>('users');
+  const [view, setView] = useState<'users' | 'analysis' | 'password-resets'>('users');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -78,12 +79,15 @@ export function AdminWorkspace({ userId }: { userId: string }) {
           <nav aria-label="Administrator navigation">
             <button className={`side-link ${view === 'users' ? 'active' : ''}`} aria-current={view === 'users' ? 'page' : undefined} onClick={() => setView('users')}><Users size={17} />Users</button>
             <button className={`side-link ${view === 'analysis' ? 'active' : ''}`} aria-current={view === 'analysis' ? 'page' : undefined} onClick={() => setView('analysis')}><BarChart3 size={17} />Analysis</button>
+            <button className={`side-link ${view === 'password-resets' ? 'active' : ''}`} aria-current={view === 'password-resets' ? 'page' : undefined}
+              onClick={() => setView('password-resets')}><KeyRound size={17} />Password reset requests</button>
           </nav>
         </div>
       </div>
       <div className="sidebar-bottom"><div className="admin-role"><ShieldCheck size={17} /><span>Administrator</span></div><button className="side-link" onClick={() => void signOut()}><LogOut size={17} />Sign out</button></div>
     </aside>
     <main className="main-content admin-workspace">
+    {view === 'password-resets' ? <AdminPasswordResets /> : <>
     <header className="topbar"><div><div className="eyebrow">Administration</div><h1>{view === 'users' ? 'Users' : 'Analysis'}</h1></div>
       <button className="secondary-button" disabled={loading || busy} onClick={() => void load()}><RefreshCw size={15} className={loading ? 'auth-spin' : ''} />Refresh</button></header>
     {error && <p className="admin-error" role="alert">{error}</p>}
@@ -124,5 +128,6 @@ export function AdminWorkspace({ userId }: { userId: string }) {
       <label className="field">Email address<input type="email" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
       <div className="admin-modal-actions"><button className="secondary-button" disabled={busy} onClick={() => setDeleting(null)}>Cancel</button><button className="primary-button admin-confirm-delete" disabled={busy || confirmation.trim().toLowerCase() !== deleting.email.toLowerCase()} onClick={() => void updateUser(deleting, true)}>{busy ? 'Deleting' : 'Delete user permanently'}</button></div>
     </ModalShell>}
+    </>}
   </main></div>;
 }
