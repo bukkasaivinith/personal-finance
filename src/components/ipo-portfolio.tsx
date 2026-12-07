@@ -13,13 +13,60 @@ import { formatDate, formatMoney, todayKey, type Account } from '@/lib/finance';
 import { ipoLotPricePaise } from '@/lib/ipo-lot-allocations';
 import { viewPaths } from '@/lib/navigation';
 import { formatDematAccount, loadIpoPortfolio, removeIpoApplication, type IpoApplication, type IpoPortfolioData } from '@/lib/ipo-portfolio-api';
-import { defaultIpoCustomRange, ipoPortfolioRange, ipoProfitLossPaise, ipoTodayKey, summarizeIpoPortfolio, type IpoPortfolioPeriod } from '@/lib/ipo-portfolio-summary';
+import { defaultIpoCustomRange, ipoPortfolioRange, ipoProfitLossPaise, ipoTodayKey, summarizeIpoPortfolio, summarizePendingIpoAmounts, type IpoPortfolioPeriod } from '@/lib/ipo-portfolio-summary';
 import './ipo-portfolio.css';
 
 function ProfitLoss({ value }: { value: number }) {
   const tone = value > 0 ? 'positive' : value < 0 ? 'negative' : '';
   const label = value > 0 ? 'Profit' : value < 0 ? 'Loss' : 'Break even';
   return <span className={`ipo-profit-loss ${tone}`}>{label} {formatMoney(Math.abs(value))}</span>;
+}
+
+function PendingIpoBreakdown({ pending, onRecordResult, onReceive }: {
+  pending: ReturnType<typeof summarizePendingIpoAmounts>;
+  onRecordResult: (application: IpoApplication) => void;
+  onReceive: (application: IpoApplication) => void;
+}) {
+  const groups = [
+    { id: 'ipo-awaiting-result', heading: 'Awaiting result', summary: pending.awaitingResult, action: 'Record result', onAction: onRecordResult },
+    { id: 'ipo-awaiting-repayment', heading: 'Awaiting repayment', summary: pending.awaitingRepayment, action: 'Record repayment', onAction: onReceive },
+  ];
+
+  return (
+    <section className="surface-card" id="pending-ipo-breakdown" aria-labelledby="pending-ipo-breakdown-title">
+      <div className="card-title-row">
+        <h3 id="pending-ipo-breakdown-title">Pending IPO breakdown</h3>
+        <span className="ipo-application-detail">All time</span>
+      </div>
+      <div className="ipo-pending-groups">
+        {groups.map(({ id, heading, summary, action, onAction }) => (
+          <section key={id} aria-labelledby={id}>
+            <div className="ipo-pending-group-heading">
+              <h4 id={id}>{heading}</h4>
+              <b>{formatMoney(summary.totalPaise / 100)}</b>
+            </div>
+            {summary.entries.length ? (
+              <ul className="account-list ipo-pending-list">
+                {summary.entries.map(({ application, amountPaise }) => {
+                  const holder = formatDematAccount(application.holder, application.demat, application.broker);
+                  return (
+                    <li className="account-row" key={application.id}>
+                      <span className="account-info"><b>{application.company}</b><small>{holder}</small></span>
+                      <span className="account-balance"><b>{formatMoney(amountPaise / 100)}</b></span>
+                      {(action === 'Record repayment' || application.can_change !== false) && (
+                        <button className="text-button" type="button" onClick={() => onAction(application)}
+                          aria-label={`${action} for ${application.company} · ${holder}`}>{action}</button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p className="card-note">No applications {heading.toLowerCase()}.</p>}
+          </section>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, onBack, onEdit, onDelete, onRecordResult, onReceive }: {
@@ -166,6 +213,7 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
   const [period, setPeriod] = useState<IpoPortfolioPeriod>('all');
   const [custom, setCustom] = useState(defaultIpoCustomRange);
   const [companySearch, setCompanySearch] = useState('');
+  const [showPendingAmounts, setShowPendingAmounts] = useState(false);
   const refresh = useCallback(async () => {
     setError('');
     try {
@@ -217,7 +265,9 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
   }
 
   const range = ipoPortfolioRange(period, custom);
-  const { companies, applicationCount, applied, profit, loss } = summarizeIpoPortfolio(data?.applications ?? [], range);
+  const applications = data?.applications ?? [];
+  const { companies, applicationCount, profit, loss } = summarizeIpoPortfolio(applications, range);
+  const pendingAmounts = summarizePendingIpoAmounts(applications);
   const companyQuery = companySearch.trim().toLocaleLowerCase();
   const visibleCompanies = [...companies.entries()].filter(([name]) => name.includes(companyQuery));
   const activeDetails = section === 'portfolio' ? details : undefined;
@@ -279,34 +329,42 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
           <div className="metrics-grid ipo-portfolio-metrics">
             <Metric label="Companies applied" value={String(companies.size)} foot="Distinct companies" icon={<Building2 size={16} />} />
             <Metric label="Applications" value={String(applicationCount)} foot="Recorded across demat accounts" icon={<FileText size={16} />} />
-            <Metric label="Total applied" value={formatMoney(applied)} foot="Combined application amounts" icon={<Wallet size={16} />} />
+            <Metric label="Pending IPO amounts" value={formatMoney(pendingAmounts.totalPaise / 100)}
+              foot={<>{showPendingAmounts ? 'Hide breakdown' : 'View all-time breakdown'} <ChevronRight size={13} aria-hidden="true" /></>}
+              icon={<Wallet size={16} />}
+              action={{ onClick: () => setShowPendingAmounts((visible) => !visible), 'aria-expanded': showPendingAmounts,
+                'aria-controls': showPendingAmounts ? 'pending-ipo-breakdown' : undefined }} />
             <Metric label="Total profit" value={formatMoney(profit)} foot="Profitable applications" icon={<TrendingUp size={16} />} />
             <Metric label="Total loss" value={formatMoney(loss === 0 ? 0 : -loss)} foot="Loss-making applications" icon={<TrendingDown size={16} />} />
           </div>
-          <section className="surface-card" aria-labelledby="ipo-applications-title">
-            <div className="card-title-row ipo-company-list-header">
-              <h3 id="ipo-applications-title">IPO applications</h3>
-              <label className="search-field">
-                <Search size={16} aria-hidden="true" />
-                <input type="search" aria-label="Search company names" placeholder="Search company names" value={companySearch}
-                  onChange={(event) => setCompanySearch(event.target.value)} />
-              </label>
-            </div>
-            {visibleCompanies.length ? (
-              <div className="account-list">
-                {visibleCompanies.map(([id, { label, resultPaise }]) => (
-                  <button className="account-row ipo-company-link" type="button" key={id} onClick={() => setDetails({ id, label })}>
-                    <span className="account-icon" aria-hidden="true"><Building2 size={17} /></span>
-                    <span className="account-info"><b>{label}</b></span>
-                    {resultPaise != null ? <ProfitLoss value={resultPaise / 100} /> : null}
-                    <ChevronRight size={17} aria-hidden="true" />
-                  </button>
-                ))}
+          {showPendingAmounts ? (
+            <PendingIpoBreakdown pending={pendingAmounts} onRecordResult={setRecordingResult} onReceive={setReceivingFrom} />
+          ) : (
+            <section className="surface-card" aria-labelledby="ipo-applications-title">
+              <div className="card-title-row ipo-company-list-header">
+                <h3 id="ipo-applications-title">IPO applications</h3>
+                <label className="search-field">
+                  <Search size={16} aria-hidden="true" />
+                  <input type="search" aria-label="Search company names" placeholder="Search company names" value={companySearch}
+                    onChange={(event) => setCompanySearch(event.target.value)} />
+                </label>
               </div>
-            ) : companyQuery ? <EmptyPanel icon={<Search size={20} />} title="No matching company" description="Try a different company name." />
-              : <EmptyPanel icon={<FileText size={20} />} title={period === 'all' ? 'No IPO applications yet' : 'No IPO applications in this range'}
-              description={period === 'all' ? 'Use Add IPO to record your first application.' : 'Choose a different application date range.'} />}
-          </section>
+              {visibleCompanies.length ? (
+                <div className="account-list">
+                  {visibleCompanies.map(([id, { label, resultPaise }]) => (
+                    <button className="account-row ipo-company-link" type="button" key={id} onClick={() => setDetails({ id, label })}>
+                      <span className="account-icon" aria-hidden="true"><Building2 size={17} /></span>
+                      <span className="account-info"><b>{label}</b></span>
+                      {resultPaise != null ? <ProfitLoss value={resultPaise / 100} /> : null}
+                      <ChevronRight size={17} aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              ) : companyQuery ? <EmptyPanel icon={<Search size={20} />} title="No matching company" description="Try a different company name." />
+                : <EmptyPanel icon={<FileText size={20} />} title={period === 'all' ? 'No IPO applications yet' : 'No IPO applications in this range'}
+                description={period === 'all' ? 'Use Add IPO to record your first application.' : 'Choose a different application date range.'} />}
+            </section>
+          )}
         </>
       )}
       {(adding || editing || addingTo) && data && section !== 'demats' ? (
@@ -316,14 +374,11 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
           demats={data.demat_accounts} onManageDemats={() => { closeForm(); onManageDemats(); }} onClose={closeForm} onSave={saved} />
       ) : null}
       {recordingResult && section === 'portfolio' ? (
-        <IpoResultForm key={recordingResult.id} application={recordingResult} onClose={() => setRecordingResult(undefined)} onSaved={(result) => {
+        <IpoResultForm key={recordingResult.id} application={recordingResult} onClose={() => setRecordingResult(undefined)} onSaved={async () => {
           onBalanceChanged();
-          setData((current) => current && ({ ...current, applications: current.applications.map((application) => application.id === recordingResult.id
-            ? { ...application, ...result }
-            : application) }));
+          await refresh();
           setRecordingResult(undefined);
           onNotify('IPO result saved.');
-          void refresh();
         }} />
       ) : null}
       {receivingFrom && section === 'portfolio' ? (

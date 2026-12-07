@@ -6,7 +6,7 @@ const { netPosition, signedBalance } = await import(`data:text/javascript;base64
 const allocationsCompiled = await build({ entryPoints: ['src/lib/ipo-lot-allocations.ts'], bundle: true, write: false, format: 'esm', platform: 'node' });
 const { groupIpoLots, ipoLotPricePaise } = await import(`data:text/javascript;base64,${Buffer.from(allocationsCompiled.outputFiles[0].text).toString('base64')}`);
 const summaryCompiled = await build({ entryPoints: ['src/lib/ipo-portfolio-summary.ts'], bundle: true, write: false, format: 'esm', platform: 'node', tsconfig: 'tsconfig.app.json' });
-const { defaultIpoCustomRange, ipoPortfolioRange, ipoProfitLossPaise, summarizeIpoPortfolio } = await import(`data:text/javascript;base64,${Buffer.from(summaryCompiled.outputFiles[0].text).toString('base64')}`);
+const { defaultIpoCustomRange, ipoPortfolioRange, ipoProfitLossPaise, summarizeIpoPortfolio, summarizePendingIpoAmounts } = await import(`data:text/javascript;base64,${Buffer.from(summaryCompiled.outputFiles[0].text).toString('base64')}`);
 const rupeeCompiled = await build({ entryPoints: ['src/lib/rupee-input.ts'], bundle: true, write: false, format: 'esm', platform: 'node' });
 const { formatRupeeInput, parseRupeeInput } = await import(`data:text/javascript;base64,${Buffer.from(rupeeCompiled.outputFiles[0].text).toString('base64')}`);
 
@@ -78,6 +78,27 @@ test('grand totals replace unpaid friend capital and recorded losses when the fi
  const noReturn = summarize({ ...base, friend_repayment: { received_amount: 0 } });
  assert.equal(noReturn.invested, 0);
  assert.equal(noReturn.realisedResult, -200);
+});
+
+test('pending IPO amounts count each undecided application or unpaid result once', () => {
+ const application = { company: 'Example IPO', amount: 150.20, not_allotted: false, realized_profit_loss: null };
+ const due = { expected_amount: 160.30, received_amount: null, received_on: null };
+ const summary = summarizePendingIpoAmounts([
+  { ...application, id: 'personal-pending' },
+  { ...application, id: 'friend-pending', friend_funds_outstanding: 150.20 },
+  { ...application, id: 'friend-owing', present_total_value: 160.30, friend_funds_outstanding: 150.20, friend_repayment: due },
+  { ...application, id: 'friend-refund', not_allotted: true, friend_repayment: { ...due, expected_amount: 150.20 } },
+  { ...application, id: 'paid', friend_repayment: { ...due, received_amount: 140, received_on: '2026-12-02' } },
+  { ...application, id: 'nothing-owed', present_total_value: 0, friend_repayment: { ...due, expected_amount: 0 } },
+  { ...application, id: 'self-result', not_allotted: true },
+  { ...application, id: 'invested', invested_amount: 150.20 },
+  { ...application, id: 'break-even', realized_profit_loss: 0 },
+ ]);
+ assert.deepEqual(summary.awaitingResult.entries.map(({ application }) => application.id), ['personal-pending', 'friend-pending']);
+ assert.deepEqual(summary.awaitingRepayment.entries.map(({ application }) => application.id), ['friend-owing', 'friend-refund']);
+ assert.equal(summary.awaitingResult.totalPaise, 30040);
+ assert.equal(summary.awaitingRepayment.totalPaise, 31050);
+ assert.equal(summary.totalPaise, 61090);
 });
 
 test('IPO results compare the present value with the cost and keep cash repayments separate', () => {

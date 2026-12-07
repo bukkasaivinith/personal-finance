@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { X } from 'lucide-react';
 
 export function ModalShell({
@@ -65,22 +65,27 @@ export function Metric({
   value,
   foot,
   icon,
+  action,
 }: {
   label: string;
   value: string;
   foot: ReactNode;
   icon: ReactNode;
+  action?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'aria-expanded' | 'aria-controls'>;
 }) {
-  return (
-    <article className="metric-card">
-      <div className="metric-top">
+  const content = (
+    <>
+      <span className="metric-top">
         <span>{label}</span>
-        <i className="metric-icon">{icon}</i>
-      </div>
+        <i className="metric-icon" aria-hidden="true">{icon}</i>
+      </span>
       <strong className="metric-value">{value}</strong>
       <small className="metric-foot">{foot}</small>
-    </article>
+    </>
   );
+  return action
+    ? <button className="metric-card" type="button" {...action}>{content}</button>
+    : <article className="metric-card">{content}</article>;
 }
 
 export function EmptyPanel({

@@ -33,6 +33,33 @@ export function ipoProfitLossPaise(application: IpoApplication): number | null {
   return application.realized_profit_loss == null ? null : Math.round(application.realized_profit_loss * 100);
 }
 
+type PendingIpoAmounts = {
+  entries: { application: IpoApplication; amountPaise: number }[];
+  totalPaise: number;
+};
+
+export function summarizePendingIpoAmounts(applications: IpoApplication[]) {
+  const awaitingResult: PendingIpoAmounts = { entries: [], totalPaise: 0 };
+  const awaitingRepayment: PendingIpoAmounts = { entries: [], totalPaise: 0 };
+
+  for (const application of applications) {
+    const repayment = application.friend_repayment;
+    if (repayment) {
+      if (repayment.received_on == null && repayment.received_amount == null && repayment.expected_amount > 0) {
+        const amountPaise = Math.round(repayment.expected_amount * 100);
+        awaitingRepayment.entries.push({ application, amountPaise });
+        awaitingRepayment.totalPaise += amountPaise;
+      }
+    } else if (!application.not_allotted && application.invested_amount == null && ipoProfitLossPaise(application) == null) {
+      const amountPaise = Math.round(application.amount * 100);
+      awaitingResult.entries.push({ application, amountPaise });
+      awaitingResult.totalPaise += amountPaise;
+    }
+  }
+
+  return { awaitingResult, awaitingRepayment, totalPaise: awaitingResult.totalPaise + awaitingRepayment.totalPaise };
+}
+
 export function summarizeIpoPortfolio(applications: IpoApplication[], { from, to }: DateRange) {
   const companies = new Map<string, { label: string; applications: IpoApplication[]; resultPaise: number | null }>();
   let applicationCount = 0;

@@ -98,6 +98,58 @@
   background: var(--green-soft);
 }
 
+.ipo-portfolio-metrics button.metric-card {
+  color: var(--ink);
+  text-align: start;
+}
+
+.ipo-portfolio-metrics button.metric-card:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--green);
+  background: var(--green-soft);
+}
+
+.ipo-portfolio-metrics button.metric-card:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.ipo-portfolio-metrics button .metric-foot svg {
+  vertical-align: middle;
+}
+
+.ipo-pending-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.ipo-pending-group-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+
+.ipo-pending-group-heading h4 {
+  margin: 0;
+}
+
+.account-list.ipo-pending-list {
+  list-style: none;
+  padding: 0;
+}
+
+.ipo-pending-list .account-info {
+  overflow-wrap: anywhere;
+}
+
+.ipo-pending-list .text-button {
+  margin-inline-start: auto;
+}
+
 .ipo-profit-loss {
   font-size: 12px;
   font-variant-numeric: tabular-nums;

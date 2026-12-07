@@ -4,7 +4,7 @@ import { Select } from '@/components/select';
 import { RupeeInput } from '@/components/rupee-input';
 import { formatMoney } from '@/lib/finance';
 import { ipoLotPricePaise } from '@/lib/ipo-lot-allocations';
-import { formatDematAccount, saveIpoApplicationResult, type IpoApplication, type IpoApplicationResult } from '@/lib/ipo-portfolio-api';
+import { formatDematAccount, saveIpoApplicationResult, type IpoApplication } from '@/lib/ipo-portfolio-api';
 import { ipoProfitLossPaise } from '@/lib/ipo-portfolio-summary';
 
 type ResultKind = 'allotted' | 'not_allotted';
@@ -13,7 +13,7 @@ const rupeeAmount = /^[0-9]{1,12}(\.[0-9]{0,2})?$/;
 export function IpoResultForm({ application, onClose, onSaved }: {
   application: IpoApplication;
   onClose: () => void;
-  onSaved: (result: IpoApplicationResult) => void;
+  onSaved: () => Promise<void>;
 }) {
   const [kind, setKind] = useState<ResultKind>(application.not_allotted ? 'not_allotted' : 'allotted');
   const [presentValue, setPresentValue] = useState(application.present_total_value == null ? '' : String(application.present_total_value));
@@ -38,7 +38,8 @@ export function IpoResultForm({ application, onClose, onSaved }: {
     setSaving(true);
     setError('');
     try {
-      onSaved(await saveIpoApplicationResult(application.id, !notAllotted, total));
+      await saveIpoApplicationResult(application.id, !notAllotted, total);
+      await onSaved();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save the IPO result.');
     } finally {
