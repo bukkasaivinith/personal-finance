@@ -318,7 +318,10 @@ export function MobileApp() {
       {(view === 'splits' || view === 'split-new') && (finance.loadError
         ? <p className="form-error" role="alert">{finance.loadError}</p>
         : finance.data ? <Suspense fallback={<p role="status">Loading split bills…</p>}><SplitPage key={view} accounts={finance.data.accounts} categories={finance.data.categories}
-            standardTypes={finance.data.standardTypes} startNew={view === 'split-new'} onChanged={() => finance.refresh()} /></Suspense>
+            standardTypes={finance.data.standardTypes} startNew={view === 'split-new'} onChanged={async () => {
+              setRevision((current) => current + 1);
+              await finance.refresh();
+            }} /></Suspense>
           : <p className="card-note" role="status">Loading split bills…</p>)}
 
       {view === 'balances' && owner ? <BalanceScreen owner={owner} onAccount={(id) => { resetEntry(id); open('entry'); }} /> : null}
