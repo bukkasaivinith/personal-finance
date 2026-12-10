@@ -540,8 +540,8 @@ test('the installed phone app opens entry first, saves a transaction, and restor
     ['Personal Finance', 'Investments', 'Habits', 'Athlete Hub']);
   assert.equal(await page.getByRole('button', { name: 'Expense', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('button', { name: 'View balances' }).click();
-  await page.getByText('₹1,270', { exact: true }).waitFor();
-  await page.getByRole('button', { name: /Bank Account/ }).getByText('₹1,000 available · ₹200 committed to IPOs', { exact: true }).waitFor();
+  await page.getByText('₹1,070', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /Bank Account/ }).getByText('₹200 blocked for IPOs', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Grid', exact: true }).click();
   await page.locator('.phone-balance-items.cards').waitFor();
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
@@ -587,11 +587,11 @@ test('the installed phone app opens entry first, saves a transaction, and restor
   await page.locator('.phone-balance-items.cards').waitFor();
   assert.equal(await page.locator('.phone-balance-items button').count(), 1);
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByText('₹1,270', { exact: true }).waitFor();
+  await page.getByText('₹1,070', { exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('.phone-balance-controls')?.disabled);
   assert.deepEqual(preferences, { layout: 'cards', accounts: null, selected_accounts: [cash], filter_enabled: false });
   await page.reload();
-  await page.getByText('₹1,270', { exact: true }).waitFor();
+  await page.getByText('₹1,070', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.locator('.phone-total').getByText('₹70', { exact: true }).waitFor();
   assert.equal(await page.locator('.phone-balance-items button').count(), 1);
@@ -2455,7 +2455,7 @@ test('IPO details lets you add another application to the same listing before al
   await page.getByRole('cell', { name: 'Second holder', exact: true }).waitFor();
 });
 
-test('Accounts shows the bank balance and the funds available after an IPO commitment', { timeout: 120000 }, async (t) => {
+test('Accounts shows only the balance available after an IPO commitment', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const accounts = [{ id: 'bank', name: 'Bank', opening_balance: 1000 }, { id: 'wallet', name: 'Wallet', opening_balance: 100 }]
     .map((account) => ({ ...account, opening_balance_date: '2026-01-01', is_liability: false, is_active: true, deleted_at: null }));
@@ -2469,13 +2469,13 @@ test('Accounts shows the bank balance and the funds available after an IPO commi
   await page.goto(origin + '/accounts');
   await signIn(page);
   const bank = page.locator('.account-row').filter({ hasText: 'Bank' });
-  await bank.getByText('₹1,400', { exact: true }).waitFor();
-  await bank.getByText('₹1,200 available · ₹200 committed to IPOs', { exact: true }).waitFor();
+  await bank.getByText('₹1,200', { exact: true }).waitFor();
+  await bank.getByText('₹200 blocked for IPOs', { exact: true }).waitFor();
   await page.locator('.account-row').filter({ hasText: 'Wallet' }).getByText('₹100', { exact: true }).waitFor();
-  await page.locator('.metric-card').filter({ hasText: 'Total assets' }).getByText('₹1,500', { exact: true }).waitFor();
-  await page.locator('.metric-card').filter({ hasText: 'Net position' }).getByText('₹1,500', { exact: true }).waitFor();
+  await page.locator('.metric-card').filter({ hasText: 'Total assets' }).getByText('₹1,300', { exact: true }).waitFor();
+  await page.locator('.metric-card').filter({ hasText: 'Net position' }).getByText('₹1,300', { exact: true }).waitFor();
   await page.reload();
-  await bank.getByText('₹1,400', { exact: true }).waitFor();
+  await bank.getByText('₹1,200', { exact: true }).waitFor();
 });
 
 test('savings movements adjust selected accounts and appear in Analytics and Dashboard', { timeout: 120000 }, async (t) => {

@@ -28,7 +28,6 @@ import {
   formatMoney,
   formatTime,
   availableBalance,
-  signedBalance,
   accountBalanceAsOf,
   stateOf,
   transactionKindLabels,
@@ -86,7 +85,7 @@ function AccountRow({
 }) {
   const signed = availableBalance(account, transactions);
   const isCard = account.isLiability;
-  const shown = isCard ? -signed : signedBalance(account, transactions);
+  const shown = isCard ? -signed : signed;
   const Icon = isCard ? CreditCard : Banknote;
   return (
     <div className="account-row">
@@ -104,8 +103,8 @@ function AccountRow({
       </span>
       <span className="account-balance">
         <b className={isCard && shown > 0 ? 'negative' : ''}>{formatMoney(shown)}</b>
-        <small>{isCard ? 'Owed' : 'Account balance'}</small>
-        {account.ipoCommitted ? <small>{formatMoney(signed)} available · {formatMoney(account.ipoCommitted)} committed to IPOs</small> : null}
+        <small>{isCard ? 'Owed' : 'Available balance'}</small>
+        {account.ipoCommitted ? <small>{formatMoney(account.ipoCommitted)} blocked for IPOs</small> : null}
       </span>
       {actions ? <div className="account-actions">{actions}</div> : null}
     </div>
@@ -280,7 +279,7 @@ export function DashboardView({
         <Metric
           label="Net position"
           value={formatMoney(totals.accountBalance)}
-          foot="Account balances, including blocked IPO funds"
+          foot="Available account balances after IPO blocks"
           icon={<Wallet size={16} />}
         />
         <Metric
@@ -730,7 +729,7 @@ export function AccountsView({
         ) : undefined}
       />
       <div className="metrics-grid">
-        <Metric label="Total assets" value={formatMoney(position.assets)} foot="Bank, cash and wallet balances, including blocked IPO funds" icon={<Wallet size={16} />} />
+        <Metric label="Total assets" value={formatMoney(position.assets)} foot="Available bank, cash and wallet balances after IPO blocks" icon={<Wallet size={16} />} />
         <Metric label="Credit card owed" value={formatMoney(position.owed)} foot="Outstanding on your cards" icon={<CreditCard size={16} />} />
         <Metric label="Net position" value={formatMoney(position.net)} foot="Assets minus amounts owed" icon={<PiggyBank size={16} />} />
         <SavingsBalanceMetric />
@@ -739,7 +738,7 @@ export function AccountsView({
         <div className="card-title-row">
           <div>
             <h3>All accounts</h3>
-            <p>Bank balances include blocked IPO funds; available amounts are shown separately.</p>
+            <p>Available balances after subtracting money blocked for IPOs.</p>
           </div>
         </div>
         {ordered.length === 0 ? (

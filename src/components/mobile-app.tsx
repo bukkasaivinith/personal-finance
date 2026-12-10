@@ -8,7 +8,7 @@ import { Select } from '@/components/select';
 import { signOut } from '@/lib/auth-api';
 import { insertTransaction, updateTransaction } from '@/lib/finance-api';
 import { loadFinancePage, useFinanceReport } from '@/lib/finance-reports';
-import { categoriesFor, currentTimeKey, formatDate, formatMoney, isUsable, parseAmount, signedBalance, todayKey, type Transaction, type TransactionKind } from '@/lib/finance';
+import { availableBalance, categoriesFor, currentTimeKey, formatDate, formatMoney, isUsable, parseAmount, todayKey, type Transaction, type TransactionKind } from '@/lib/finance';
 import { useFinanceData } from '@/lib/use-finance-data';
 import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
 import { isFinancePhoneApp } from '@/lib/phone-runtime';
@@ -52,7 +52,7 @@ function BalanceScreen({ owner, onAccount }: { owner: string; onAccount: (id: st
   const savings = useFinanceReport(balancesRequest);
   const preferences = useFinanceReport(loadBalancePreferences);
   const allAccounts = (finance.data?.accounts ?? []).filter(isUsable).map((account) => ({
-    id: account.id, name: account.name, amount: signedBalance(account, finance.data?.transactions ?? []),
+    id: account.id, name: account.name, amount: availableBalance(account, finance.data?.transactions ?? []),
     committed: account.ipoCommitted ?? 0, kind: account.isLiability ? 'Credit account' : 'Account', entry: true,
   })).concat((savings.data ?? []).map((saving) => ({
     id: saving.id, name: saving.name, amount: saving.balance, committed: 0, kind: 'Savings', entry: false,
@@ -79,7 +79,7 @@ function BalanceScreen({ owner, onAccount }: { owner: string; onAccount: (id: st
   if (!settings || !finance.data || !savings.data) return <p role="status" className="card-note">Loading balances…</p>;
   return <>
     <section className="phone-total">
-      <div><span>Total balance</span><strong>{hidden ? '••••••' : formatMoney(total)}</strong></div>
+      <div><span>Total available balance</span><strong>{hidden ? '••••••' : formatMoney(total)}</strong></div>
       <button className="phone-icon" type="button" aria-label={hidden ? 'Show balances' : 'Hide balances'} onClick={() => setHidden(!hidden)}>{hidden ? <EyeOff size={19} /> : <Eye size={19} />}</button>
     </section>
     <fieldset className="phone-balance-controls" disabled={saving}>
@@ -111,7 +111,7 @@ function BalanceScreen({ owner, onAccount }: { owner: string; onAccount: (id: st
     {updateError ? <p className="form-error" role="alert">{updateError}</p> : null}
     {visible.length === 0 ? <p className="card-note">{allAccounts.length ? 'Choose accounts to show their balances.' : 'Add an account on the website to see its balance here.'}</p>
       : <div className={'phone-balance-items ' + settings.layout}>{visible.map(({ id, name, amount, committed, kind, entry }) => {
-        const content = <><span><b>{name}</b><small>{kind}</small>{committed > 0 ? <small>{hidden ? '••••' : formatMoney(amount - committed)} available · {hidden ? '••••' : formatMoney(committed)} committed to IPOs</small> : null}</span><strong>{hidden ? '••••' : formatMoney(amount)}</strong></>;
+        const content = <><span><b>{name}</b><small>{kind}</small>{committed > 0 ? <small>{hidden ? '••••' : formatMoney(committed)} blocked for IPOs</small> : null}</span><strong>{hidden ? '••••' : formatMoney(amount)}</strong></>;
         return entry
           ? <button key={id} className="phone-balance-item" type="button" onClick={() => onAccount(id)}>{content}<ChevronRight size={17} /></button>
           : <div key={id} className="phone-balance-item">{content}</div>;

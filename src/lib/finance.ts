@@ -338,7 +338,7 @@ export function netPosition(accounts: Account[], transactions: Transaction[]) {
     if (account.isLiability) {
       owed -= signed;
     } else {
-      assets += signed;
+      assets += availableBalance(account, transactions);
     }
   }
   return { assets, owed, net: assets - owed };
