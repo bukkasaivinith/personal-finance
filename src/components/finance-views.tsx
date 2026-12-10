@@ -270,7 +270,7 @@ export function DashboardView({
         <Metric
           label="Net position"
           value={formatMoney(totals.accountBalance)}
-          foot="Available in your accounts"
+          foot="Account balances, including blocked IPO funds"
           icon={<Wallet size={16} />}
         />
         <Metric
@@ -720,7 +720,7 @@ export function AccountsView({
         ) : undefined}
       />
       <div className="metrics-grid">
-        <Metric label="Total assets" value={formatMoney(position.assets)} foot="Available in bank, cash and wallets" icon={<Wallet size={16} />} />
+        <Metric label="Total assets" value={formatMoney(position.assets)} foot="Bank, cash and wallet balances, including blocked IPO funds" icon={<Wallet size={16} />} />
         <Metric label="Credit card owed" value={formatMoney(position.owed)} foot="Outstanding on your cards" icon={<CreditCard size={16} />} />
         <Metric label="Net position" value={formatMoney(position.net)} foot="Assets minus amounts owed" icon={<PiggyBank size={16} />} />
         <SavingsBalanceMetric />
@@ -729,7 +729,7 @@ export function AccountsView({
         <div className="card-title-row">
           <div>
             <h3>All accounts</h3>
-            <p>Balances reflect your transactions, linked savings and IPO commitments.</p>
+            <p>Bank balances include blocked IPO funds; available amounts are shown separately.</p>
           </div>
         </div>
         {ordered.length === 0 ? (

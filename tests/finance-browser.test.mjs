@@ -2392,7 +2392,8 @@ test('Accounts shows the bank balance and the funds available after an IPO commi
   await bank.getByText('₹1,400', { exact: true }).waitFor();
   await bank.getByText('₹1,200 available · ₹200 committed to IPOs', { exact: true }).waitFor();
   await page.locator('.account-row').filter({ hasText: 'Wallet' }).getByText('₹100', { exact: true }).waitFor();
-  await page.locator('.metric-card').filter({ hasText: 'Total assets' }).getByText('₹1,300', { exact: true }).waitFor();
+  await page.locator('.metric-card').filter({ hasText: 'Total assets' }).getByText('₹1,500', { exact: true }).waitFor();
+  await page.locator('.metric-card').filter({ hasText: 'Net position' }).getByText('₹1,500', { exact: true }).waitFor();
   await page.reload();
   await bank.getByText('₹1,400', { exact: true }).waitFor();
 });

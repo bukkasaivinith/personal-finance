@@ -333,7 +333,7 @@ export function netPosition(accounts: Account[], transactions: Transaction[]) {
   let owed = 0;
   for (const account of accounts) {
     if (account.ipoCustody) continue;
-    const signed = availableBalance(account, transactions);
+    const signed = signedBalance(account, transactions);
     if (account.isLiability) {
       owed -= signed;
     } else {
