@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Activity, ArrowDownLeft, ArrowLeft, ArrowLeftRight, ArrowUpRight, ChartNoAxesCombined, Check, ChevronRight, Eye, EyeOff, Filter, History, Home, LayoutGrid, List, ListChecks, LogOut, Wallet } from 'lucide-react';
+import { Activity, ArrowDownLeft, ArrowLeft, ArrowLeftRight, ArrowUpRight, ChartNoAxesCombined, Check, ChevronRight, Eye, EyeOff, Filter, History, Home, LayoutGrid, List, ListChecks, LogOut, Users, Wallet } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
+const SplitPage = lazy(() => import('@/components/split-view').then((module) => ({ default: module.SplitPage })));
 import { RupeeInput } from '@/components/rupee-input';
 import { Select } from '@/components/select';
 import { signOut } from '@/lib/auth-api';
@@ -30,7 +31,7 @@ const phoneTabs = [
   { view: 'athlete', label: 'Athlete Hub', icon: Activity, href: viewPaths.athlete + '?entry=new', action: 'Add activity' },
 ] as const;
 type PhoneTab = typeof phoneTabs[number]['view'];
-type PhoneView = PhoneTab | 'balances' | 'recent';
+type PhoneView = PhoneTab | 'balances' | 'recent' | 'splits' | 'split-new';
 
 function byRecency<T extends { id: string }>(options: T[], recentIds: (string | null)[]) {
   const order = [...new Set(recentIds)];
@@ -138,12 +139,12 @@ async function loadBalancePreferences(signal?: AbortSignal, next?: BalancePrefer
 export function MobileApp() {
   const [params, setParams] = useSearchParams();
   const requestedView = params.get('view');
-  const auxiliary = requestedView === 'balances' || requestedView === 'recent' ? requestedView : null;
+  const auxiliary = requestedView === 'balances' || requestedView === 'recent' || requestedView === 'splits' || requestedView === 'split-new' ? requestedView : null;
   const activeTab = phoneTabs.find((tab) => tab.view === requestedView) ?? phoneTabs[0];
   const view: PhoneView = auxiliary ?? activeTab.view;
   const open = (next: PhoneView) => setParams(next === 'entry' ? {} : { view: next });
   const owner = useCurrentFinanceProfile()?.id ?? null;
-  const finance = useFinanceData(view === 'entry' ? owner : null, 'forms');
+  const finance = useFinanceData(view === 'entry' || view === 'splits' || view === 'split-new' ? owner : null, 'forms');
   const [kind, setKind] = useState<TransactionKind>('expense');
   const [amount, setAmount] = useState('');
   const [name, setName] = useState('');
@@ -185,6 +186,7 @@ export function MobileApp() {
   }
 
   function editEntry(row: Transaction) {
+    if (row.splitBillId) { open('splits'); return; }
     setEditingId(row.id);
     setKind(row.kind);
     setAmount(String(row.amount));
@@ -238,7 +240,8 @@ export function MobileApp() {
   }
 
   const title = view === 'entry' ? editingId ? 'Edit transaction' : 'New Transaction'
-    : view === 'balances' ? 'Account balances' : view === 'recent' ? 'Recent entries' : activeTab.label;
+    : view === 'balances' ? 'Account balances' : view === 'recent' ? 'Recent entries'
+      : view === 'splits' || view === 'split-new' ? 'Split bills' : activeTab.label;
 
   return <div className="phone-workspace">
     <main className="phone-content">
@@ -306,7 +309,17 @@ export function MobileApp() {
               </fieldset>
             </form>}
         <button className="secondary-button phone-recent-link" type="button" disabled={saving} onClick={() => open('recent')}><History size={16} /> Recent entries</button>
+        <div className="phone-split-links">
+          <button className="secondary-button" type="button" disabled={saving} onClick={() => open('split-new')}><Users size={16} /> Split this bill</button>
+          <button className="text-button" type="button" disabled={saving} onClick={() => open('splits')}>View split bills <ChevronRight size={16} /></button>
+        </div>
       </> : null}
+
+      {(view === 'splits' || view === 'split-new') && (finance.loadError
+        ? <p className="form-error" role="alert">{finance.loadError}</p>
+        : finance.data ? <Suspense fallback={<p role="status">Loading split bills…</p>}><SplitPage key={view} accounts={finance.data.accounts} categories={finance.data.categories}
+            standardTypes={finance.data.standardTypes} startNew={view === 'split-new'} onChanged={() => finance.refresh()} /></Suspense>
+          : <p className="card-note" role="status">Loading split bills…</p>)}
 
       {view === 'balances' && owner ? <BalanceScreen owner={owner} onAccount={(id) => { resetEntry(id); open('entry'); }} /> : null}
 

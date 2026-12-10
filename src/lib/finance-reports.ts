@@ -30,6 +30,7 @@ type ReportRow = FacetRow & {
   to_account_archived: boolean;
   recurring_entry_id: string | null;
   investment_id: string | null;
+  split_bill_id?: string | null;
 };
 
 export type FinanceReportEntry = Transaction | Extract<AnalyticsTransaction, { kind: 'savings' }>;
@@ -58,6 +59,7 @@ export function reportTransaction(row: ReportRow): FinanceReportEntry {
       categoryEmoji: row.category_emoji, categoryArchived: row.category_archived,
       accountArchived: row.account_archived, toAccountArchived: row.to_account_archived,
       transferDirection: null, recurringEntryId: row.recurring_entry_id, investmentId: row.investment_id,
+      splitBillId: row.split_bill_id ?? null,
     };
 }
 

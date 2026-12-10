@@ -33,6 +33,7 @@ import { transactionAnalysisRange } from '@/lib/transaction-analysis';
 const RecurringView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.RecurringView })));
 const SettingsView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.SettingsView })));
 const SavingsView = lazy(() => import('@/components/savings-view').then((module) => ({ default: module.SavingsView })));
+const SplitPage = lazy(() => import('@/components/split-view').then((module) => ({ default: module.SplitPage })));
 const InvestmentsView = lazy(() => import('@/components/investments-view').then((module) => ({ default: module.InvestmentsView })));
 const IpoPortfolio = lazy(() => import('@/components/ipo-portfolio').then((module) => ({ default: module.IpoPortfolio })));
 const IpoPendingRepayments = lazy(() => import('@/components/ipo-pending-repayments').then((module) => ({ default: module.IpoPendingRepayments })));
@@ -334,6 +335,8 @@ export default function App() {
             onDeleteTransaction={transaction => void deleteTransaction(transaction)}
           />
         );
+      case 'splits':
+        return <SplitPage accounts={accounts} categories={categories} standardTypes={standardTypes} onChanged={() => refresh()} />;
       case 'accounts':
         return (
           <AccountsView
@@ -508,7 +511,7 @@ export default function App() {
             <div className="eyebrow">{pageCopy[activeView].eyebrow}</div>
             <h1>{pageCopy[activeView].title}</h1>
           </div>
-          {activeView !== 'transactions' && activeView !== 'main-dashboard' && !isHabitPage && !isAthletePage && !isIpoSummary && activeView !== 'savings' ? (
+          {activeView !== 'transactions' && activeView !== 'splits' && activeView !== 'main-dashboard' && !isHabitPage && !isAthletePage && !isIpoSummary && activeView !== 'savings' ? (
             <div className="top-actions">
               <button className={`primary-button header-action${isIpoApplicationPage ? ' ipo-header-action' : ''}`} type="button"
                 aria-label={activeView === 'settings' ? 'Add transaction' : undefined}
@@ -552,6 +555,7 @@ export default function App() {
           transaction={editingTransaction}
           onClose={() => { setEditingTransaction(null); closeModal(); }}
           onSubmit={saveTransaction}
+          onSplitSaved={async () => { await refresh(); setModal(null); navigate('splits'); showToast('Split bill created.'); }}
           onCreateCategory={actions.createCategory}
           onUpdateCategory={actions.updateCategory}
           onCreateAccount={actions.createAccount}

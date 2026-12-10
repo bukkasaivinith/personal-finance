@@ -163,3 +163,4 @@
   .phone-entry-form { padding: 12px; }
   .phone-tabbar button { font-size: 10px; }
 }
+.phone-split-links { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }

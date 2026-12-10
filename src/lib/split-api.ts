@@ -1,0 +1,146 @@
+import { publicApiError } from '@/lib/public-api-error';
+import { supabase } from '@/lib/supabase';
+
+export type SplitPerson = {
+  id: string;
+  name: string;
+  note: string;
+  categoryId: string | null;
+  share: number;
+};
+
+export type SplitPayment = {
+  id: string;
+  participantId: string | null;
+  accountId: string;
+  amount: number;
+  paidOn: string;
+  transactionId: string | null;
+};
+
+export type SplitBill = {
+  id: string;
+  name: string;
+  billDate: string;
+  payer: 'me' | 'friend';
+  payerName: string | null;
+  total: number;
+  myShare: number;
+  categoryId: string;
+  accountId: string | null;
+  myTransactionId: string | null;
+  participants: SplitPerson[];
+  payments: SplitPayment[];
+};
+
+export type SplitDraft = {
+  name: string;
+  billDate: string;
+  payer: 'me' | 'friend';
+  payerName: string | null;
+  total: number;
+  myShare: number;
+  categoryId: string;
+  accountId: string | null;
+  participants: Pick<SplitPerson, 'name' | 'note' | 'categoryId' | 'share'>[];
+};
+
+type SplitRow = {
+  id: string; name: string; bill_date: string; payer: SplitBill['payer']; payer_name: string | null;
+  total_amount: number | string; my_share: number | string; category_id: string;
+  account_id: string | null; my_transaction_id: string | null;
+  participants: { id: string; name: string; note: string; category_id: string | null; share: number | string }[];
+  payments: { id: string; participant_id: string | null; account_id: string;
+    amount: number | string; paid_on: string; transaction_id: string | null }[];
+};
+
+function mapBill(row: SplitRow): SplitBill {
+  return {
+    id: row.id, name: row.name, billDate: row.bill_date, payer: row.payer,
+    payerName: row.payer_name, total: Number(row.total_amount), myShare: Number(row.my_share),
+    categoryId: row.category_id, accountId: row.account_id, myTransactionId: row.my_transaction_id,
+    participants: row.participants.map((part) => ({
+      id: part.id, name: part.name, note: part.note, categoryId: part.category_id, share: Number(part.share),
+    })),
+    payments: row.payments.map((payment) => ({
+      id: payment.id, participantId: payment.participant_id, accountId: payment.account_id,
+      amount: Number(payment.amount), paidOn: payment.paid_on, transactionId: payment.transaction_id,
+    })),
+  };
+}
+
+function fail(error: { code?: string; message: string }, fallback: string): never {
+  throw publicApiError(error, fallback);
+}
+
+export async function loadSplitBills(offset = 0, signal?: AbortSignal): Promise<SplitBill[]> {
+  let request = supabase.rpc('get_split_bills', { p_offset: offset, p_limit: 50 });
+  if (signal) request = request.abortSignal(signal);
+  const { data, error } = await request;
+  if (error) fail(error, 'Could not load split bills.');
+  return ((data ?? []) as SplitRow[]).map(mapBill);
+}
+
+export async function loadSplitBillsForTransactions(ids: string[], signal?: AbortSignal): Promise<SplitBill[]> {
+  if (!ids.length) return [];
+  let request = supabase.rpc('get_split_bills_for_transactions', { p_transaction_ids: ids });
+  if (signal) request = request.abortSignal(signal);
+  const { data, error } = await request;
+  if (error) fail(error, 'Could not load split details.');
+  return ((data ?? []) as SplitRow[]).map(mapBill);
+}
+
+function draftParams(draft: SplitDraft) {
+  return {
+    p_name: draft.name.trim(), p_bill_date: draft.billDate,
+    p_payer_name: draft.payer === 'friend' ? draft.payerName?.trim() : null,
+    p_total: draft.total, p_my_share: draft.myShare,
+    p_category_id: draft.categoryId, p_account_id: draft.payer === 'me' ? draft.accountId : null,
+    p_participants: draft.participants.map((part) => ({
+      name: part.name.trim(), note: part.note.trim(), categoryId: part.categoryId, share: part.share,
+    })),
+  };
+}
+
+export async function createSplitBill(draft: SplitDraft, id = crypto.randomUUID()): Promise<string> {
+  const { data, error } = await supabase.rpc('create_split_bill', {
+    p_id: id, p_payer: draft.payer, ...draftParams(draft),
+  });
+  if (error) fail(error, 'Could not save the split bill. Check the shares and try again.');
+  return String(data);
+}
+
+export async function updateSplitBill(id: string, draft: SplitDraft): Promise<void> {
+  const { error } = await supabase.rpc('update_split_bill', { p_bill_id: id, ...draftParams(draft) });
+  if (error) fail(error, 'Could not update the split bill.');
+}
+
+export async function recordSplitPayment(input: {
+  billId: string; participantId: string | null; accountId: string; amount: number; paidOn: string;
+}, id = crypto.randomUUID()): Promise<string> {
+  const { data, error } = await supabase.rpc('record_split_payment', {
+    p_id: id, p_bill_id: input.billId, p_participant_id: input.participantId,
+    p_account_id: input.accountId, p_amount: input.amount, p_paid_on: input.paidOn,
+  });
+  if (error) fail(error, 'Could not record the payment.');
+  return String(data);
+}
+
+export async function deleteSplitPayment(id: string): Promise<void> {
+  const { error } = await supabase.rpc('delete_split_payment', { p_payment_id: id });
+  if (error) fail(error, 'Could not remove the payment.');
+}
+
+export async function deleteSplitBill(id: string): Promise<void> {
+  const { error } = await supabase.rpc('delete_split_bill', { p_bill_id: id });
+  if (error) fail(error, 'Could not remove the split bill.');
+}
+
+export function splitOutstanding(bill: SplitBill, participantId?: string): number {
+  const target = bill.payer === 'me'
+    ? bill.participants.find((part) => part.id === participantId)?.share ?? 0
+    : bill.myShare;
+  const paid = bill.payments.filter((payment) => bill.payer === 'friend' || payment.participantId === participantId)
+    .reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
+  return Math.max(0, (Math.round(target * 100) - paid) / 100);
+}

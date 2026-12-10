@@ -295,6 +295,86 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
 }
 
 const waitForHeading = (page, name) => page.getByRole('heading', { name, exact: true }).first().waitFor();
+
+test('split bills save, reload, reject failed writes, and record repayments on website and phone', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const bank = 'ad0ca3d3-3319-418a-b769-293c9ea746bc';
+  const finance = {
+    types: ['expense', 'income', 'transfer'].map((kind) => ({ id: kind, kind, is_standard: true })),
+    accounts: [{ id: bank, name: 'Bank', is_liability: false, opening_balance: 2000,
+      opening_balance_date: '2026-01-01', is_active: true, deleted_at: null }],
+    categories: [{ id: 'food', name: 'Dining', is_active: true, deleted_at: null }],
+    links: [{ category_id: 'food', transaction_type_id: 'expense' }],
+  };
+  const { page } = await newPage(browser, [], undefined, undefined, finance);
+  let bills = [];
+  let reject = true;
+  await page.route((url) => url.origin === api && /\/rpc\/(get_split_bills|create_split_bill|update_split_bill|record_split_payment|delete_split_payment|delete_split_bill)$/.test(url.pathname), async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const name = new URL(route.request().url()).pathname.split('/').at(-1);
+    const input = route.request().postDataJSON();
+    const json = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
+    if (name === 'get_split_bills') return json(bills);
+    if (reject) return json({ code: '42501', message: 'Rejected' }, 403);
+    if (name === 'create_split_bill') {
+      assert.equal(input.p_total, 1000);
+      assert.equal(input.p_my_share, 250);
+      bills = [{ id: input.p_id, name: input.p_name, bill_date: input.p_bill_date,
+        payer: input.p_payer, payer_name: null, total_amount: input.p_total, my_share: input.p_my_share,
+        category_id: input.p_category_id, account_id: input.p_account_id, my_transaction_id: 'linked',
+        participants: input.p_participants.map((part, index) => ({ ...part, id: 'person-' + index, category_id: null })), payments: [] }];
+      return json(input.p_id);
+    }
+    if (name === 'record_split_payment') {
+      bills[0].payments.push({ id: input.p_id, participant_id: input.p_participant_id,
+        account_id: input.p_account_id, amount: input.p_amount, paid_on: input.p_paid_on, transaction_id: null });
+      return json(input.p_id);
+    }
+    if (name === 'delete_split_bill') bills = [];
+    return json(null);
+  });
+  await page.goto(origin + '/transactions');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Add transaction', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Split this bill with friends' }).click();
+  await page.getByLabel('Bill description', { exact: true }).fill('Dinner together');
+  await page.getByLabel('Total bill (₹)', { exact: true }).fill('1000');
+  await page.getByLabel('Friends', { exact: true }).fill('3');
+  for (let index = 1; index <= 3; index++) await page.getByLabel('Friend ' + index, { exact: true }).fill(['Alex', 'Sam', 'Jo'][index - 1]);
+  for (const [label, choice] of [['Paid from account', 'Bank'], ['Expense category for my share', 'Dining']]) {
+    await page.getByRole('combobox', { name: label, exact: true }).click();
+    await page.getByRole('option', { name: choice, exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Create split bill', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'unavailable' }).waitFor();
+  assert.equal(bills.length, 0);
+  reject = false;
+  await page.getByRole('button', { name: 'Create split bill', exact: true }).click();
+  await page.waitForURL('**/transactions/splits');
+  await page.locator('.split-bill summary').click();
+  await page.getByText('₹750 to receive', { exact: true }).waitFor();
+  await page.reload();
+  await page.locator('.split-bill summary').click();
+  await page.getByRole('button', { name: 'Record repayment' }).first().click();
+  const payment = page.locator('.split-payment-form');
+  await payment.getByLabel('Amount (₹)', { exact: true }).fill('100');
+  await payment.getByRole('combobox', { name: 'Received in account' }).click();
+  await page.getByRole('option', { name: 'Bank', exact: true }).click();
+  await payment.getByRole('button', { name: 'Record payment', exact: true }).click();
+  await page.getByText('₹650 to receive', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(origin + '/mobile?view=splits');
+  await page.locator('.split-bill summary').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.getByRole('button', { name: 'Split a bill', exact: true }).click();
+  await page.getByLabel('Bill description', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.locator('.split-bill summary').click();
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete bill', exact: true }).click();
+  await page.getByRole('heading', { name: 'No split bills yet' }).waitFor();
+});
 async function openFinancePage(page, name) {
   const sidebar = page.locator('.sidebar');
   const expand = sidebar.getByRole('button', { name: 'Expand Personal Financing', exact: true });
@@ -324,7 +404,7 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
     assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#finance-navigation').isVisible(), true);
     assert.deepEqual(await page.locator('#finance-navigation a').allTextContents(),
-      ['Dashboard', 'Transactions', 'Analysis', 'Accounts', 'Savings', 'Categories', 'Recurring']);
+      ['Dashboard', 'Transactions', 'Split bills', 'Analysis', 'Accounts', 'Savings', 'Categories', 'Recurring']);
     await openFinancePage(page, 'Transactions');
     await waitForHeading(page, 'Transactions');
     await page.reload();

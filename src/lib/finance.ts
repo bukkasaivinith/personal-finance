@@ -56,6 +56,7 @@ export type Transaction = {
   transferDirection: 'in' | 'out' | null;
   recurringEntryId: string | null;
   investmentId: string | null;
+  splitBillId?: string | null;
   source: 'manual' | 'scheduled' | 'investment';
 };
 

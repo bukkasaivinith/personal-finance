@@ -22,6 +22,7 @@ export const viewPaths = {
   'main-dashboard': '/dashboard',
   overview: '/',
   transactions: '/transactions',
+  splits: '/transactions/splits',
   accounts: '/accounts',
   savings: '/savings',
   analytics: '/analytics',
@@ -77,6 +78,7 @@ const todayLabel = new Intl.DateTimeFormat('en-IN', {
 export const workspaceNavigation: NavItem[] = [
   { id: 'overview', label: 'Dashboard', icon: Home },
   { id: 'transactions', label: 'Transactions', icon: ArrowLeftRight },
+  { id: 'splits', label: 'Split bills', icon: Users },
   { id: 'analytics', label: 'Analysis', icon: BarChart3 },
   { id: 'accounts', label: 'Accounts', icon: Wallet },
   { id: 'savings', label: 'Savings', icon: PiggyBank },
@@ -116,6 +118,7 @@ export const pageCopy: Record<View, { title: string; eyebrow: string }> = {
   'main-dashboard': { title: 'Dashboard', eyebrow: todayLabel },
   overview: { title: 'Dashboard', eyebrow: todayLabel },
   transactions: { title: 'Transactions', eyebrow: 'Income, expenses and transfers' },
+  splits: { title: 'Split bills', eyebrow: 'Shared expenses and repayments' },
   accounts: { title: 'Accounts', eyebrow: 'Balances across your money' },
   savings: { title: 'Savings', eyebrow: 'Set-aside money' },
   analytics: { title: 'Analysis', eyebrow: 'Insights for the selected month' },

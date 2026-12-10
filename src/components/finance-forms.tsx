@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { RupeeInput } from '@/components/rupee-input';
 import { AccountCreateForm, AccountPicker, CategoryPicker, TransactionKindSelect, type AccountDraft } from '@/components/transaction-pickers';
 import { DatePicker } from '@/components/date-picker';
 import { ModalShell } from '@/components/ui';
+const SplitBillForm = lazy(() => import('@/components/split-view').then((module) => ({ default: module.SplitBillForm })));
 import {
   categoriesFor,
   currentTimeKey,
@@ -106,6 +107,7 @@ export function AddTransactionModal({
   onUpdateCategory,
   onCreateAccount,
   onUpdateAccount,
+  onSplitSaved,
   transaction,
 }: {
   accounts: Account[];
@@ -117,9 +119,11 @@ export function AddTransactionModal({
   onUpdateCategory: (id: string, input: { name: string; emoji: string | null; parentId: string | null; transactionTypeIds: string[] }) => Promise<void>;
   onCreateAccount: (draft: AccountDraft) => Promise<string>;
   onUpdateAccount: (id: string, input: { name: string; description: string }) => Promise<void>;
+  onSplitSaved?: () => Promise<void>;
   transaction?: Transaction | null;
 }) {
   const editing = Boolean(transaction);
+  const [splitting, setSplitting] = useState(false);
   const [kind, setKind] = useState<TransactionKind>(transaction?.kind ?? 'expense');
   const [name, setName] = useState(transaction?.name ?? '');
   const [amount, setAmount] = useState(transaction ? String(transaction.amount) : '');
@@ -189,8 +193,16 @@ export function AddTransactionModal({
     }
   };
 
+  if (splitting && !editing) return (
+    <ModalShell eyebrow="Transactions" title="Split a bill" labelId="transaction-modal-title" onClose={onClose}>
+      <Suspense fallback={<p role="status">Loading split form…</p>}><SplitBillForm accounts={accounts} categories={categories} standardTypes={standardTypes}
+        onCancel={() => setSplitting(false)} onSaved={async () => { await onSplitSaved?.(); }} /></Suspense>
+    </ModalShell>
+  );
+
   return (
     <ModalShell eyebrow="Transactions" title={editing ? 'Edit transaction' : 'Add transaction'} labelId="transaction-modal-title" onClose={onClose}>
+      {!editing ? <button className="secondary-button" type="button" onClick={() => setSplitting(true)}>Split this bill with friends</button> : null}
       <form className="modal-form" onSubmit={submit}>
         {editing ? <p className="modal-description">Update the details below. Account balances and reports recalculate from the corrected entry.</p> : null}
         <div className="form-grid">

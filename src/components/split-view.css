@@ -1,0 +1,72 @@
+.split-page { display: grid; gap: 18px; }
+.split-page-heading { align-items: end; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; }
+.split-page-heading h2 { font-family: 'Playfair Display', Georgia, serif; font-size: 26px; font-weight: 500; margin: 5px 0; }
+.split-page-heading p, .split-shares-heading p { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+.split-editor { max-width: 960px; }
+.split-form { display: grid; gap: 18px; margin-top: 20px; }
+.split-form-fields { border: 0; display: grid; gap: 18px; margin: 0; min-width: 0; padding: 0; }
+.split-payment-fields { align-items: end; border: 0; display: grid; gap: 10px; grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; min-width: 0; padding: 0; }
+.split-payment-fields > div:last-child, .split-payment-fields > .form-error { grid-column: 1 / -1; }
+.split-form .ui-select-trigger, .split-payment-form .ui-select-trigger { min-height: 42px; }
+.split-form-grid { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.split-form label, .split-payment-form label { color: var(--ink); display: grid; font-size: 12px; font-weight: 600; gap: 7px; min-width: 0; }
+.split-form input, .split-form select, .split-payment-form input, .split-payment-form select { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; color: var(--ink); font: inherit; font-weight: 400; min-height: 42px; padding: 9px 12px; width: 100%; }
+.split-form input:focus, .split-form select:focus, .split-payment-form input:focus, .split-payment-form select:focus { border-color: var(--green); outline: 2px solid rgba(36,76,59,.16); }
+.split-wide { grid-column: 1 / -1; }
+.split-shares-heading { align-items: end; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+.split-shares-heading h3 { font-family: 'Playfair Display', Georgia, serif; font-size: 18px; font-weight: 500; margin: 0; }
+.split-shares-heading label { width: 90px; }
+.split-share-row { align-items: end; background: #fbfcfa; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 14px; }
+.split-share-row .split-wide { grid-column: 1 / -1; }
+.split-own-share { background: var(--green-soft); }
+.split-own-share > strong { align-self: center; color: var(--green); }
+.split-own-share > span { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.split-allocation-ok { color: var(--green); font-size: 12px; font-weight: 600; margin: 0; }
+.split-bill-list { display: grid; gap: 12px; }
+.split-empty { color: var(--muted); padding: 35px; text-align: center; }
+.split-empty svg { color: var(--green); }
+.split-empty h3 { color: var(--ink); margin: 10px 0 0; }
+.split-bill { padding: 0; }
+.split-bill > summary { align-items: center; cursor: pointer; display: flex; gap: 14px; list-style: none; min-height: 86px; padding: 17px 20px; }
+.split-bill > summary::-webkit-details-marker { display: none; }
+.split-bill-icon { align-items: center; background: var(--green-soft); border-radius: 11px; color: var(--green); display: inline-flex; flex: 0 0 auto; height: 42px; justify-content: center; width: 42px; }
+.split-bill-name { flex: 1; min-width: 0; }
+.split-bill-name strong, .split-bill-amount strong { display: block; font-size: 14px; }
+.split-bill-name small, .split-bill-amount small { color: var(--muted); display: block; font-size: 11px; margin-top: 4px; }
+.split-bill-amount { text-align: right; }
+.split-bill-amount small { color: var(--green); }
+.split-chevron { color: var(--green); flex: 0 0 auto; transition: transform .15s; }
+.split-bill[open] .split-chevron { transform: rotate(90deg); }
+.split-bill-detail { border-top: 1px solid var(--line); display: grid; gap: 17px; padding: 18px 20px; }
+.split-bill-stats { display: flex; flex-wrap: wrap; gap: 9px; }
+.split-bill-stats span { background: #f5f8f3; border-radius: 8px; color: var(--muted); display: grid; font-size: 11px; gap: 3px; min-width: 130px; padding: 10px 12px; }
+.split-bill-stats strong { color: var(--ink); font-size: 13px; }
+.split-person-list { display: grid; gap: 8px; }
+.split-person { align-items: center; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; padding: 12px; }
+.split-person strong, .split-person small { display: block; }
+.split-person strong { font-size: 12px; }
+.split-person small { color: var(--muted); font-size: 11px; margin-top: 3px; }
+.split-person .split-payment-form { flex-basis: 100%; }
+.split-payment-form { align-items: end; background: #fbfcfa; border-radius: 9px; display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 12px; }
+.split-payment-form > div:last-child { display: flex; flex-wrap: wrap; gap: 12px; grid-column: 1 / -1; }
+.split-payment-form .form-error { grid-column: 1 / -1; }
+.split-payment-history { border-top: 1px solid var(--line); padding-top: 15px; }
+.split-payment-history h4 { font-size: 12px; margin: 0 0 8px; }
+.split-payment-history > div { align-items: center; display: flex; font-size: 11px; gap: 12px; padding: 6px 0; }
+.split-payment-history > div > span { color: var(--muted); flex: 1; }
+.split-bill-actions { border-top: 1px solid var(--line); display: flex; gap: 18px; padding-top: 13px; }
+.split-bill-actions .danger, .split-payment-history .danger { color: var(--red); }
+.split-bill-actions button:disabled { opacity: .5; }
+.split-transaction-toggle { color: var(--green); font-size: 11px; margin-top: 6px; }
+.split-transaction-toggle summary { cursor: pointer; font-weight: 600; }
+.split-transaction-detail { background: #f5f8f3; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 7px 12px; margin-top: 7px; padding: 9px; }
+.split-transaction-detail strong { color: var(--ink); }
+.split-transaction-detail a { color: var(--green); font-weight: 700; }
+@media (max-width: 700px) {
+  .split-form-grid, .split-share-row, .split-payment-form, .split-payment-fields { grid-template-columns: 1fr; }
+  .split-own-share > span { align-self: start; }
+  .split-bill > summary { gap: 9px; padding: 14px; }
+  .split-bill-name strong, .split-bill-amount strong { font-size: 12px; }
+  .split-bill-icon { height: 36px; width: 36px; }
+  .split-bill-detail { padding: 14px; }
+}

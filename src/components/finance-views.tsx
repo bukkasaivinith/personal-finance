@@ -1,5 +1,5 @@
 import { Select } from '@/components/select';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
+const SplitTransactionDetails = lazy(() => import('@/components/split-view').then((module) => ({ default: module.SplitTransactionDetails })));
 import { RupeeInput } from '@/components/rupee-input';
 import { EmptyPanel, Metric, ProgressRow, SectionHeading } from '@/components/ui';
 import { ItemActions, StatusTag } from '@/components/item-actions';
@@ -64,6 +65,14 @@ const kindIcons: Record<TransactionKind, typeof Wallet> = {
 
 function ArchivedTag() {
   return <span className="archived-tag">Archived</span>;
+}
+
+function SplitEntryDetails({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  return <details className="split-transaction-toggle" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>Split bill details</summary>
+    {open ? <Suspense fallback={<span role="status">Loading split details…</span>}><SplitTransactionDetails transactionId={id} /></Suspense> : null}
+  </details>;
 }
 
 function AccountRow({
@@ -149,14 +158,15 @@ function TransactionTable({
                       <span className={`transaction-icon ${transaction.kind}`}>
                         {transaction.categoryEmoji ? <span className="transaction-category-emoji" aria-hidden="true">{transaction.categoryEmoji}</span> : <Icon size={15} />}
                       </span>
-                      <span>
+                      <div>
                         <b>{transaction.name}</b>
                         <small>
                           {transaction.categoryEmoji ? `${transaction.categoryEmoji} ` : ''}{transaction.categoryName ?? transactionKindLabels[transaction.kind]}
                           {transaction.categoryArchived ? <ArchivedTag /> : null}
                           {transaction.source === 'scheduled' ? <span className="scheduled-tag">Scheduled</span> : null}
                         </small>
-                      </span>
+                        {transaction.splitBillId && !compact ? <SplitEntryDetails id={transaction.id} /> : null}
+                      </div>
                     </div>
                   </td>
                   {compact ? null : (
@@ -187,7 +197,7 @@ function TransactionTable({
                   </td>
                   {onEdit || onDelete ? (
                     <td className="table-action-cell">
-                      {transaction.investmentId || transaction.source === 'investment' ? <span className="managed-entry">Investment-managed</span> : transaction.transferDirection ? <span className="managed-entry">Private counterpart hidden</span> : <div className="table-row-actions">
+                      {transaction.splitBillId ? <span className="managed-entry">Manage on Split bills</span> : transaction.investmentId || transaction.source === 'investment' ? <span className="managed-entry">Investment-managed</span> : transaction.transferDirection ? <span className="managed-entry">Private counterpart hidden</span> : <div className="table-row-actions">
                         {onEdit ? <button className="ghost-button table-edit-button" type="button" onClick={() => onEdit(transaction)} aria-label={`Edit ${transaction.name}`}><Pencil size={15} /> Edit</button> : null}
                         {onDelete ? <button className="ghost-button table-edit-button danger" type="button" onClick={() => onDelete(transaction)} aria-label={`Delete ${transaction.name}`}><Trash2 size={15} /> Delete</button> : null}
                       </div>}
