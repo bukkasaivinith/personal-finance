@@ -7,7 +7,7 @@ import { Select } from '@/components/select';
 import { signOut } from '@/lib/auth-api';
 import { insertTransaction, updateTransaction } from '@/lib/finance-api';
 import { loadFinancePage, useFinanceReport } from '@/lib/finance-reports';
-import { availableBalance, categoriesFor, currentTimeKey, formatDate, formatMoney, isUsable, parseAmount, todayKey, type Transaction, type TransactionKind } from '@/lib/finance';
+import { categoriesFor, currentTimeKey, formatDate, formatMoney, isUsable, parseAmount, signedBalance, todayKey, type Transaction, type TransactionKind } from '@/lib/finance';
 import { useFinanceData } from '@/lib/use-finance-data';
 import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
 import { isFinancePhoneApp } from '@/lib/phone-runtime';
@@ -51,10 +51,10 @@ function BalanceScreen({ owner, onAccount }: { owner: string; onAccount: (id: st
   const savings = useFinanceReport(balancesRequest);
   const preferences = useFinanceReport(loadBalancePreferences);
   const allAccounts = (finance.data?.accounts ?? []).filter(isUsable).map((account) => ({
-    id: account.id, name: account.name, amount: availableBalance(account, finance.data?.transactions ?? []),
-    kind: account.isLiability ? 'Credit account' : 'Account', entry: true,
+    id: account.id, name: account.name, amount: signedBalance(account, finance.data?.transactions ?? []),
+    committed: account.ipoCommitted ?? 0, kind: account.isLiability ? 'Credit account' : 'Account', entry: true,
   })).concat((savings.data ?? []).map((saving) => ({
-    id: saving.id, name: saving.name, amount: saving.balance, kind: 'Savings', entry: false,
+    id: saving.id, name: saving.name, amount: saving.balance, committed: 0, kind: 'Savings', entry: false,
   })));
   const settings = overrides ?? preferences.data;
   const selected = new Set(settings?.selectedAccounts);
@@ -109,8 +109,8 @@ function BalanceScreen({ owner, onAccount }: { owner: string; onAccount: (id: st
     </fieldset>
     {updateError ? <p className="form-error" role="alert">{updateError}</p> : null}
     {visible.length === 0 ? <p className="card-note">{allAccounts.length ? 'Choose accounts to show their balances.' : 'Add an account on the website to see its balance here.'}</p>
-      : <div className={'phone-balance-items ' + settings.layout}>{visible.map(({ id, name, amount, kind, entry }) => {
-        const content = <><span><b>{name}</b><small>{kind}</small></span><strong>{hidden ? '••••' : formatMoney(amount)}</strong></>;
+      : <div className={'phone-balance-items ' + settings.layout}>{visible.map(({ id, name, amount, committed, kind, entry }) => {
+        const content = <><span><b>{name}</b><small>{kind}</small>{committed > 0 ? <small>{hidden ? '••••' : formatMoney(amount - committed)} available · {hidden ? '••••' : formatMoney(committed)} committed to IPOs</small> : null}</span><strong>{hidden ? '••••' : formatMoney(amount)}</strong></>;
         return entry
           ? <button key={id} className="phone-balance-item" type="button" onClick={() => onAccount(id)}>{content}<ChevronRight size={17} /></button>
           : <div key={id} className="phone-balance-item">{content}</div>;

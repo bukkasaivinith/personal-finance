@@ -460,7 +460,8 @@ test('the installed phone app opens entry first, saves a transaction, and restor
     ['Personal Finance', 'Investments', 'Habits', 'Athlete Hub']);
   assert.equal(await page.getByRole('button', { name: 'Expense', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('button', { name: 'View balances' }).click();
-  await page.getByText('₹1,070', { exact: true }).waitFor();
+  await page.getByText('₹1,270', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /Bank Account/ }).getByText('₹1,000 available · ₹200 committed to IPOs', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Grid', exact: true }).click();
   await page.locator('.phone-balance-items.cards').waitFor();
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
@@ -506,11 +507,11 @@ test('the installed phone app opens entry first, saves a transaction, and restor
   await page.locator('.phone-balance-items.cards').waitFor();
   assert.equal(await page.locator('.phone-balance-items button').count(), 1);
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByText('₹1,070', { exact: true }).waitFor();
+  await page.getByText('₹1,270', { exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('.phone-balance-controls')?.disabled);
   assert.deepEqual(preferences, { layout: 'cards', accounts: null, selected_accounts: [cash], filter_enabled: false });
   await page.reload();
-  await page.getByText('₹1,070', { exact: true }).waitFor();
+  await page.getByText('₹1,270', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.locator('.phone-total').getByText('₹70', { exact: true }).waitFor();
   assert.equal(await page.locator('.phone-balance-items button').count(), 1);
