@@ -1,13 +1,61 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowDownLeft, ArrowUpRight, PiggyBank, Plus } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Pencil, PiggyBank, Plus, Trash2 } from 'lucide-react';
 import { RupeeInput } from '@/components/rupee-input';
 import { Select } from '@/components/select';
 import { EmptyPanel, ModalShell } from '@/components/ui';
 import { formatDate, formatMoney, type Account } from '@/lib/finance';
 import { loadSavingsFundingAccounts } from '@/lib/finance-api';
-import { loadSavingsMovements, recordSavingsMovement, type SavingsEntry, type SavingsMovement, type SavingsMovementDirection } from '@/lib/savings-api';
+import { loadSavingsMovements, manageSavingsMovement, recordSavingsMovement, type SavingsEntry, type SavingsMovement, type SavingsMovementDirection } from '@/lib/savings-api';
 
 const activityDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+
+function EditSavingsMovement({ movement, fundingAccounts, onClose, onSaved }: {
+  movement: SavingsMovement;
+  fundingAccounts: Pick<Account, 'id' | 'name'>[];
+  onClose: () => void;
+  onSaved: (account: SavingsEntry, updated: SavingsMovement) => void;
+}) {
+  const [amount, setAmount] = useState(String(movement.amount));
+  const [note, setNote] = useState(movement.note);
+  const [accountId, setAccountId] = useState(movement.finance_account_id ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^[0-9]{1,12}(\.[0-9]{0,2})?$/.test(amount) || Number(amount) <= 0) {
+      setError('Enter an amount greater than zero with up to two decimal places.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const account = await manageSavingsMovement(movement.id, 'edit', Number(amount), note, accountId || null);
+      onSaved(account, { ...movement, amount: Number(amount), note: note.trim(), finance_account_id: accountId || null,
+        finance_account_name: fundingAccounts.find((item) => item.id === accountId)?.name ?? null });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update this savings transaction.');
+    } finally { setSaving(false); }
+  }
+  return <ModalShell eyebrow="Savings" title="Edit savings transaction" labelId="edit-savings-movement" onClose={onClose}>
+    <form className="modal-form" onSubmit={submit}>
+      <div className="form-grid">
+        <label className="full-field">Amount (₹)<RupeeInput value={amount} onValueChange={setAmount} disabled={saving} /></label>
+        <label className="full-field">{movement.direction === 'deposit' ? 'From account' : 'To account'}
+          <Select value={accountId} onChange={(event) => setAccountId(event.target.value)} disabled={saving}>
+            <option value="">Record without an account</option>
+            {fundingAccounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </Select>
+        </label>
+        <label className="full-field">Note (optional)<input value={note} onChange={(event) => setNote(event.target.value)} maxLength={140} disabled={saving} /></label>
+      </div>
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      <div className="modal-actions">
+        <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Cancel</button>
+        <button type="submit" className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+      </div>
+    </form>
+  </ModalShell>;
+}
 
 function SavingsMovementForm({ account, direction, fundingAccounts, onClose, onSave }: {
   account: SavingsEntry;
@@ -93,6 +141,8 @@ export function SavingsAccountHistory({ account, ownerId, location, onAccountCha
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [direction, setDirection] = useState<SavingsMovementDirection>();
+  const [editing, setEditing] = useState<SavingsMovement>();
+  const [deleting, setDeleting] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -113,6 +163,19 @@ export function SavingsAccountHistory({ account, ownerId, location, onAccountCha
     onAccountChanged(updatedAccount);
     setDirection(undefined);
     onNotify(movement.direction === 'deposit' ? 'Savings added.' : 'Withdrawal recorded.');
+  }
+
+  async function remove(movement: SavingsMovement) {
+    if (deleting || !window.confirm('Delete this savings transaction? The savings and linked account balances will be recalculated.')) return;
+    setDeleting(movement.id);
+    try {
+      const updatedAccount = await manageSavingsMovement(movement.id, 'delete');
+      setMovements((current) => current?.filter((item) => item.id !== movement.id));
+      onAccountChanged(updatedAccount);
+      onNotify('Savings transaction deleted.');
+    } catch (caught) {
+      onNotify(caught instanceof Error ? caught.message : 'Could not delete this savings transaction.');
+    } finally { setDeleting(''); }
   }
 
   return (
@@ -153,6 +216,10 @@ export function SavingsAccountHistory({ account, ownerId, location, onAccountCha
                   movement.note].filter(Boolean).join(' · ')}</small>
               </span>
               <span className={`account-balance ${deposit ? 'positive' : 'negative'}`}><b>{deposit ? '+' : ''}{formatMoney(deposit ? movement.amount : -movement.amount)}</b></span>
+              <div className="item-actions">
+                <button type="button" className="ghost-button" disabled={Boolean(deleting)} onClick={() => setEditing(movement)} aria-label={`Edit savings transaction ${formatDate(movement.recorded_at.slice(0, 10))}`}><Pencil size={15} /> Edit</button>
+                <button type="button" className="ghost-button danger" disabled={Boolean(deleting)} onClick={() => void remove(movement)} aria-label={`Delete savings transaction ${formatDate(movement.recorded_at.slice(0, 10))}`}><Trash2 size={15} /> {deleting === movement.id ? 'Deleting…' : 'Delete'}</button>
+              </div>
             </div>;
           })}
           <div className="account-row">
@@ -164,6 +231,13 @@ export function SavingsAccountHistory({ account, ownerId, location, onAccountCha
       )}
       {direction ? <SavingsMovementForm account={account} direction={direction} fundingAccounts={fundingAccounts}
         onClose={() => setDirection(undefined)} onSave={saved} /> : null}
+      {editing ? <EditSavingsMovement movement={editing} fundingAccounts={fundingAccounts} onClose={() => setEditing(undefined)}
+        onSaved={(updatedAccount, updated) => {
+          setMovements((current) => current?.map((item) => item.id === updated.id ? updated : item));
+          onAccountChanged(updatedAccount);
+          setEditing(undefined);
+          onNotify('Savings transaction updated.');
+        }} /> : null}
     </section>
   );
 }

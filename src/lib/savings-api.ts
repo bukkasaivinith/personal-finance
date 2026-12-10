@@ -109,6 +109,16 @@ export async function recordSavingsMovement(entryId: string, requestId: string, 
   return { account: asEntry(account), movement: { ...movement, amount: Number(movement.amount) } };
 }
 
+export async function manageSavingsMovement(movementId: string, action: 'edit' | 'delete',
+  amount: number | null = null, note: string | null = null, financeAccountId: string | null = null): Promise<SavingsEntry> {
+  const { data, error } = await supabase.rpc('manage_savings_movement', {
+    p_movement_id: movementId, p_action: action, p_amount: amount, p_note: note, p_finance_account_id: financeAccountId,
+  });
+  if (error) savingsError(error);
+  if (!data?.account?.id) throw new Error('Could not confirm that the savings change was saved.');
+  return asEntry(data.account as SavingsEntry);
+}
+
 export async function loadSavingsBalances(): Promise<SavingsBalance[]> {
   const { data, error } = await supabase.rpc('get_savings_balances');
   if (error) savingsError(error);

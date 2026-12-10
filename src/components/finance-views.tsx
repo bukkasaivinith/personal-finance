@@ -27,6 +27,7 @@ import {
   formatMoney,
   formatTime,
   availableBalance,
+  signedBalance,
   accountBalanceAsOf,
   stateOf,
   transactionKindLabels,
@@ -76,7 +77,7 @@ function AccountRow({
 }) {
   const signed = availableBalance(account, transactions);
   const isCard = account.isLiability;
-  const shown = isCard ? -signed : signed;
+  const shown = isCard ? -signed : signedBalance(account, transactions);
   const Icon = isCard ? CreditCard : Banknote;
   return (
     <div className="account-row">
@@ -94,8 +95,8 @@ function AccountRow({
       </span>
       <span className="account-balance">
         <b className={isCard && shown > 0 ? 'negative' : ''}>{formatMoney(shown)}</b>
-        <small>{isCard ? 'Owed' : account.ipoCommitted ? 'Available balance' : 'Posted balance'}</small>
-        {account.ipoCommitted ? <small>{formatMoney(account.ipoCommitted)} committed to IPOs</small> : null}
+        <small>{isCard ? 'Owed' : 'Account balance'}</small>
+        {account.ipoCommitted ? <small>{formatMoney(signed)} available · {formatMoney(account.ipoCommitted)} committed to IPOs</small> : null}
       </span>
       {actions ? <div className="account-actions">{actions}</div> : null}
     </div>
@@ -285,6 +286,12 @@ export function DashboardView({
           icon={<ArrowUpRight size={16} />}
         />
         <Metric
+          label="Remaining"
+          value={formatMoney(totals.income - totals.expense)}
+          foot="Income minus expenses this month"
+          icon={<Wallet size={16} />}
+        />
+        <Metric
           label="Total savings"
           value={formatMoney(totals.savingsBalance)}
           foot={`${totals.savingsAccountCount} savings ${totals.savingsAccountCount === 1 ? 'account' : 'accounts'}`}
@@ -419,9 +426,24 @@ function ReportTransactionPage({ data, error, page, onPage, onEdit, onDelete }: 
 
 function TransactionAnalysis({ transactions, report }: { transactions: Transaction[]; report?: FinanceScopeSummary | null }) {
   const [period, setPeriod] = useState<AnalysisPeriod>('month');
+  const [periodOffset, setPeriodOffset] = useState(0);
   const [filters, setFilters] = useState(emptyTransactionAnalysisFilters);
   const [page, setPage] = useState(0);
-  const { from, to } = period === 'custom' ? filters : transactionAnalysisRange(period);
+  const periodAnchor = new Date();
+  if (period === 'week') periodAnchor.setDate(periodAnchor.getDate() + periodOffset * 7);
+  else if (periodOffset) {
+    periodAnchor.setDate(1);
+    periodAnchor.setMonth(periodAnchor.getMonth() + periodOffset);
+  }
+  const presetRange = transactionAnalysisRange(period === 'custom' ? 'month' : period, periodAnchor);
+  if (periodOffset < 0 && period !== 'all' && period !== 'custom') {
+    if (period === 'week') presetRange.to = dateOffset(new Date(presetRange.from + 'T12:00:00'), 6);
+    else {
+      const start = new Date(presetRange.from + 'T12:00:00');
+      presetRange.to = dateOffset(new Date(start.getFullYear(), start.getMonth() + 1, 0), 0);
+    }
+  }
+  const { from, to } = period === 'custom' ? filters : presetRange;
   const analysis = useMemo(
     () => analyzeTransactions(transactions, { ...filters, from, to }),
     [transactions, filters, from, to],
@@ -443,6 +465,7 @@ function TransactionAnalysis({ transactions, report }: { transactions: Transacti
 
   function reset() {
     setPeriod('month');
+    setPeriodOffset(0);
     setFilters(emptyTransactionAnalysisFilters);
     setPage(0);
   }
@@ -462,12 +485,18 @@ function TransactionAnalysis({ transactions, report }: { transactions: Transacti
       <section className="surface-card transaction-analysis-filters" aria-labelledby="transaction-filters-title">
         <div className="card-title-row">
           <div><h3 id="transaction-filters-title">Filters</h3><p>{periodLabel}</p></div>
-          <button type="button" className="text-button" onClick={reset}>Reset filters</button>
+          <div className="finance-period-actions">
+            {period !== 'all' && period !== 'custom' ? <>
+              <button type="button" className="secondary-button" onClick={() => { setPeriodOffset((offset) => offset - 1); setPage(0); }}>Previous</button>
+              <button type="button" className="secondary-button" disabled={periodOffset >= 0} onClick={() => { setPeriodOffset((offset) => offset + 1); setPage(0); }}>Next</button>
+            </> : null}
+            <button type="button" className="text-button" onClick={reset}>Reset filters</button>
+          </div>
         </div>
         <div className="transaction-filter-grid">
           <label className="transaction-filter-field">
             <span>Period</span>
-            <Select aria-label="Period" value={period} onChange={(event) => { setPeriod(event.target.value as AnalysisPeriod); setPage(0); }}>
+            <Select aria-label="Period" value={period} onChange={(event) => { setPeriod(event.target.value as AnalysisPeriod); setPeriodOffset(0); setPage(0); }}>
               <option value="month">This month</option>
               <option value="last-month">Last month</option>
               <option value="week">This week</option>
@@ -752,16 +781,26 @@ function dateOffset(date: Date, days: number): string {
   return `${copy.getFullYear()}-${String(copy.getMonth() + 1).padStart(2, '0')}-${String(copy.getDate()).padStart(2, '0')}`;
 }
 
-function rangeForPreset(range: Exclude<AnalyticsRange, 'custom' | 'all'>) {
+function rangeForPreset(range: Exclude<AnalyticsRange, 'custom' | 'all'>, offset = 0) {
   const now = new Date();
-  if (range === 'monthly') return transactionAnalysisRange('month', now);
-  const end = dateOffset(now, 0);
-  if (range === 'yearly') return { from: end.slice(0, 4) + '-01-01', to: end };
-  if (range === 'weekly') {
-    const mondayOffset = (now.getDay() + 6) % 7;
-    return { from: dateOffset(now, -mondayOffset), to: end };
+  if (range === 'monthly') {
+    if (offset) now.setDate(1);
+    now.setMonth(now.getMonth() + offset);
+    return { from: dateOffset(new Date(now.getFullYear(), now.getMonth(), 1), 0),
+      to: offset === 0 ? dateOffset(now, 0) : dateOffset(new Date(now.getFullYear(), now.getMonth() + 1, 0), 0) };
   }
-  return { from: end, to: end };
+  if (range === 'yearly') {
+    now.setFullYear(now.getFullYear() + offset);
+    return { from: `${now.getFullYear()}-01-01`, to: offset === 0 ? dateOffset(now, 0) : `${now.getFullYear()}-12-31` };
+  }
+  if (range === 'weekly') {
+    now.setDate(now.getDate() + offset * 7);
+    const mondayOffset = (now.getDay() + 6) % 7;
+    return { from: dateOffset(now, -mondayOffset), to: offset === 0 ? dateOffset(now, 0) : dateOffset(now, 6 - mondayOffset) };
+  }
+  now.setDate(now.getDate() + offset);
+  const day = dateOffset(now, 0);
+  return { from: day, to: day };
 }
 
 function statementAccount(transaction: AnalyticsTransaction): string {
@@ -837,6 +876,7 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
   report?: FinanceScopeSummary | null;
 }) {
   const [range, setRange] = useState<AnalyticsRange>('monthly');
+  const [rangeOffset, setRangeOffset] = useState(0);
   const monthly = rangeForPreset('monthly');
   const [customFrom, setCustomFrom] = useState(monthly.from);
   const [customTo, setCustomTo] = useState(monthly.to);
@@ -867,7 +907,7 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
     return { from, to };
   }, [transactions]);
   const selectedRange = range === 'custom' ? { from: customFrom, to: customTo }
-    : range === 'all' ? { from: '', to: '' } : rangeForPreset(range);
+    : range === 'all' ? { from: '', to: '' } : rangeForPreset(range, rangeOffset);
   const facetFrom = selectedRange.from;
   const facetTo = selectedRange.to;
   const facetRequest = useMemo(() => report && (range === 'all' || (facetFrom && facetTo && facetFrom <= facetTo))
@@ -999,9 +1039,13 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
     <div className="analytics-controls surface-card">
       <div className="analytics-tabs" aria-label="Analysis period">
         {(Object.keys(analyticsPeriods) as AnalyticsRange[]).map((option) => (
-          <button key={option} type="button" className={range === option ? 'active' : ''} aria-pressed={range === option} onClick={() => setRange(option)}>{analyticsPeriods[option]}</button>
+          <button key={option} type="button" className={range === option ? 'active' : ''} aria-pressed={range === option} onClick={() => { setRange(option); setRangeOffset(0); }}>{analyticsPeriods[option]}</button>
         ))}
       </div>
+      {range !== 'all' && range !== 'custom' ? <div className="finance-period-actions">
+        <button type="button" className="secondary-button" onClick={() => setRangeOffset((offset) => offset - 1)}>Previous</button>
+        <button type="button" className="secondary-button" disabled={rangeOffset >= 0} onClick={() => setRangeOffset((offset) => offset + 1)}>Next</button>
+      </div> : null}
       {range === 'custom' ? <div className="analytics-date-range"><DatePicker label="From" value={customFrom} max={customTo || undefined} onChange={setCustomFrom} clearable /><DatePicker label="To" value={customTo} min={customFrom || undefined} onChange={setCustomTo} clearable /></div> : null}
       {from && to ? <p>{formatDate(from)} – {formatDate(to)}</p> : null}
       <label className="search-field finance-analytics-search">
@@ -1031,6 +1075,7 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
         <Metric label="Income" value={formatMoney(income)} foot={previous ? 'Previous ' + formatMoney(previous.income) : 'Selected period'} icon={<ArrowDownLeft size={16} />} />
         <Metric label="Net position" value={formatMoney(accountBalance)} foot={range === 'all' ? 'Total money in accounts' : `Account balances as of ${formatDate(to)}`} icon={<Wallet size={16} />} />
         <Metric label="Expenses" value={formatMoney(expense)} foot={previous ? 'Previous ' + formatMoney(previous.expense) : 'Selected period'} icon={<ArrowUpRight size={16} />} />
+        <Metric label="Remaining" value={formatMoney(income - expense)} foot="Income minus expenses in this period" icon={<Wallet size={16} />} />
         <Metric label="Savings rate" value={savingsRate === null ? '—' : savingsRate + '%'} foot={`${formatMoney(rollups.savingsDeposits)} added to Savings from other accounts${savingsRate === null ? ' · No income in this period' : ''}`} icon={<PiggyBank size={16} />} />
         <Metric label="Largest expense" value={rollups.largestExpense ? formatMoney(rollups.largestExpense.amount) : '—'} foot={rollups.largestExpense?.name ?? 'No expenses in this period'} icon={<ArrowUpRight size={16} />} />
         <Metric label="Largest income" value={rollups.largestIncome ? formatMoney(rollups.largestIncome.amount) : '—'} foot={rollups.largestIncome?.name ?? 'No income in this period'} icon={<ArrowDownLeft size={16} />} />

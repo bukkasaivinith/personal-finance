@@ -222,7 +222,25 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
         savingsMovements.push(movement);
         return json({ account, movement });
       }
+      if (name === 'manage_savings_movement') {
+        if (rejectSavingsWrite) return json({ code: '42501', message: 'Fixture rejected the change' }, 403);
+        const input = request.postDataJSON();
+        const index = savingsMovements.findIndex((movement) => movement.id === input.p_movement_id);
+        if (index < 0) return json({ code: 'P0001', message: 'Movement unavailable' }, 400);
+        const movement = savingsMovements[index];
+        const account = savings.get(movement.savings_entry_id);
+        account.balance -= movement.direction === 'deposit' ? movement.amount : -movement.amount;
+        if (input.p_action === 'delete') savingsMovements.splice(index, 1);
+        else {
+          const funding = finance.accounts.find(({ id }) => id === input.p_finance_account_id);
+          Object.assign(movement, { amount: input.p_amount, note: input.p_note, finance_account_id: funding?.id ?? null,
+            finance_account_name: funding?.name ?? null });
+          account.balance += movement.direction === 'deposit' ? movement.amount : -movement.amount;
+        }
+        return json({ account });
+      }
       if (name === 'get_ipo_portfolio') return json({ applications: [], demat_accounts: [], allotment_date_supported: true });
+      if (name === 'get_self_ipo_unblocks') return json([]);
       if (name === 'get_pending_ipo_repayments') return json([]);
       if (name === 'ipo_finance_links') return json({ accounts: [], investments: [] });
       if (athlete) {
@@ -1066,6 +1084,12 @@ test('Analytics offers only filters matching the other selections and selected d
   await signIn(page);
 
   const search = page.getByRole('searchbox', { name: 'Search transactions' });
+  const monthRange = await page.locator('.analytics-controls').locator('p').first().textContent();
+  await page.locator('.analytics-controls').getByRole('button', { name: 'Previous' }).click();
+  assert.notEqual(await page.locator('.analytics-controls').locator('p').first().textContent(), monthRange);
+  await page.locator('.analytics-controls').getByRole('button', { name: 'Next' }).click();
+  assert.equal(await page.locator('.analytics-controls').locator('p').first().textContent(), monthRange);
+  await page.locator('.metric-card').filter({ hasText: 'Remaining' }).waitFor();
   const statement = page.locator('.finance-analytics-table');
   for (const [term, name, count] of [
     ['grocery', 'Grocery purchase', 1],
@@ -1973,19 +1997,26 @@ test('IPO details calculates the result from present value and unlocks the frien
     first,
     { ...first, id: 'other', holder: 'Rahul', friend_repayment: pending, not_allotted: true,
       listing_date: indiaDate.format(new Date(Date.now() - 86_400_000)) },
-    { ...first, id: 'self', holder: 'Personal', not_allotted: true },
+    { ...first, id: 'self', holder: 'Personal', demat_account_id: 'personal-demat', not_allotted: true },
   ];
+  const selfUnblocks = [];
   let denied = true;
   let receipts = 0;
   let rejectCorrection = true;
   let rejectApplicationEdit = true;
   let rejectDelete = true;
-  await page.route(/\/rest\/v1\/rpc\/(get_ipo_portfolio|get_pending_ipo_repayments|get_ipo_friend_balances|save_ipo_allotment_result|record_ipo_friend_repayment|update_ipo_portfolio_application|archive_ipo_portfolio_application)$/, (route) => {
+  await page.route(/\/rest\/v1\/rpc\/(get_ipo_portfolio|get_self_ipo_unblocks|confirm_self_ipo_unblock|get_pending_ipo_repayments|get_ipo_friend_balances|save_ipo_allotment_result|record_ipo_friend_repayment|update_ipo_portfolio_application|archive_ipo_portfolio_application)$/, (route) => {
     const request = route.request();
     if (request.method() !== 'POST') return route.fallback();
     const json = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
     const name = new URL(request.url()).pathname.split('/').at(-1);
     if (name === 'get_ipo_portfolio') return json({ applications, demat_accounts: demats, allotment_date_supported: true });
+    if (name === 'get_self_ipo_unblocks') return json(selfUnblocks);
+    if (name === 'confirm_self_ipo_unblock') {
+      assert.equal(request.postDataJSON().p_application_id, 'self');
+      selfUnblocks.push('self');
+      return json('2026-12-10');
+    }
     if (name === 'get_pending_ipo_repayments') return json(applications
       .filter((application) => application.friend_repayment && !application.friend_repayment.received_on)
       .map((application) => ({
@@ -2228,6 +2259,13 @@ test('IPO details calculates the result from present value and unlocks the frien
   await openDetails();
   assert.equal(await paid.count(), 0);
   await closed.waitFor();
+  const ownUnblock = page.getByRole('checkbox', { name: 'Confirm mandate unblocked for Checklist IPO · Personal' });
+  await ownUnblock.click();
+  await page.getByText('Mandate unblocked').waitFor();
+  assert.equal(await ownUnblock.isChecked(), true);
+  await page.reload();
+  await openDetails();
+  assert.equal(await ownUnblock.isChecked(), true);
 });
 
 test('demat accounts can be saved and edited without a PAN option', { timeout: 120000 }, async (t) => {
@@ -2336,7 +2374,7 @@ test('IPO details lets you add another application to the same listing before al
   await page.getByRole('cell', { name: 'Second holder', exact: true }).waitFor();
 });
 
-test('Accounts shows available funds after deducting the IPO commitment from its funding account', { timeout: 120000 }, async (t) => {
+test('Accounts shows the bank balance and the funds available after an IPO commitment', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const accounts = [{ id: 'bank', name: 'Bank', opening_balance: 1000 }, { id: 'wallet', name: 'Wallet', opening_balance: 100 }]
     .map((account) => ({ ...account, opening_balance_date: '2026-01-01', is_liability: false, is_active: true, deleted_at: null }));
@@ -2350,12 +2388,12 @@ test('Accounts shows available funds after deducting the IPO commitment from its
   await page.goto(origin + '/accounts');
   await signIn(page);
   const bank = page.locator('.account-row').filter({ hasText: 'Bank' });
-  await bank.getByText('₹1,200', { exact: true }).waitFor();
-  await bank.getByText('₹200 committed to IPOs', { exact: true }).waitFor();
+  await bank.getByText('₹1,400', { exact: true }).waitFor();
+  await bank.getByText('₹1,200 available · ₹200 committed to IPOs', { exact: true }).waitFor();
   await page.locator('.account-row').filter({ hasText: 'Wallet' }).getByText('₹100', { exact: true }).waitFor();
   await page.locator('.metric-card').filter({ hasText: 'Total assets' }).getByText('₹1,300', { exact: true }).waitFor();
   await page.reload();
-  await bank.getByText('₹1,200', { exact: true }).waitFor();
+  await bank.getByText('₹1,400', { exact: true }).waitFor();
 });
 
 test('savings movements adjust selected accounts and appear in Analytics and Dashboard', { timeout: 120000 }, async (t) => {
@@ -2437,6 +2475,24 @@ test('savings movements adjust selected accounts and appear in Analytics and Das
   await pickDate('To', 2);
   await position.getByText('₹1,200', { exact: true }).waitFor();
   await position.getByText('Account balances as of 02 Jan 2026', { exact: true }).waitFor();
+  await openFinancePage(page, 'Savings');
+  await openSavings();
+  const withdrawalRow = page.locator('.account-row').filter({ hasText: 'Savings withdrawn' });
+  await withdrawalRow.getByRole('button', { name: /Edit savings transaction/ }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit savings transaction' });
+  await edit.getByLabel('Amount (₹)').fill('70');
+  setSavingsWriteRejected(true);
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await edit.getByRole('alert').waitFor();
+  setSavingsWriteRejected(false);
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('₹280 balance', { exact: true }).waitFor();
+  page.once('dialog', (dialog) => dialog.accept());
+  await withdrawalRow.getByRole('button', { name: /Delete savings transaction/ }).click();
+  await page.getByText('₹350 balance', { exact: true }).waitFor();
+  await page.reload();
+  await openSavings();
+  await page.getByText('₹350 balance', { exact: true }).waitFor();
 });
 
 test('a savings account emoji can be added, changed, and removed across reloads', { timeout: 120000 }, async (t) => {

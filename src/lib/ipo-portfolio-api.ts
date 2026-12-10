@@ -161,6 +161,18 @@ export async function recordIpoFriendRepayment(id: string, accountId: string, am
   return data as IpoFriendRepayment;
 }
 
+export async function loadSelfIpoUnblocks(): Promise<string[]> {
+  const { data, error } = await supabase.rpc('get_self_ipo_unblocks');
+  if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not load IPO mandate status.');
+  return data as string[];
+}
+
+export async function confirmSelfIpoUnblock(applicationId: string): Promise<void> {
+  const { data, error } = await supabase.rpc('confirm_self_ipo_unblock', { p_application_id: applicationId });
+  if (error) throw error.code === 'PGRST202' ? new Error(setupPending) : publicApiError(error, 'Could not confirm the IPO unblock.');
+  if (!data) throw new Error('Could not confirm the IPO unblock was saved.');
+}
+
 export async function saveIpoDematAccount(id: string | null, holder: string, nickname: string, designation: IpoDematAccount['designation'], broker: string): Promise<void> {
   const fields = { p_holder_name: holder, p_nickname: nickname, p_designation: designation, p_broker: broker };
   const { data, error } = id

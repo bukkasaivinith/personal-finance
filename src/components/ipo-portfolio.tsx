@@ -12,7 +12,7 @@ import { EmptyPanel, Metric } from '@/components/ui';
 import { formatDate, formatMoney, todayKey, type Account } from '@/lib/finance';
 import { ipoLotPricePaise } from '@/lib/ipo-lot-allocations';
 import { viewPaths } from '@/lib/navigation';
-import { formatDematAccount, loadIpoPortfolio, removeIpoApplication, type IpoApplication, type IpoPortfolioData } from '@/lib/ipo-portfolio-api';
+import { confirmSelfIpoUnblock, formatDematAccount, loadIpoPortfolio, loadSelfIpoUnblocks, removeIpoApplication, type IpoApplication, type IpoDematAccount, type IpoPortfolioData } from '@/lib/ipo-portfolio-api';
 import { defaultIpoCustomRange, ipoPortfolioRange, ipoProfitLossPaise, ipoTodayKey, summarizeIpoPortfolio, summarizePendingIpoAmounts, type IpoPortfolioPeriod } from '@/lib/ipo-portfolio-summary';
 import './ipo-portfolio.css';
 
@@ -69,9 +69,11 @@ function PendingIpoBreakdown({ pending, onRecordResult, onReceive }: {
   );
 }
 
-function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, onBack, onEdit, onDelete, onRecordResult, onReceive }: {
+function IpoApplicationDetails({ title, applications, demats, unblocks, deleting, canAdd, onAdd, onBack, onEdit, onDelete, onRecordResult, onReceive, onUnblock }: {
   title: string;
   applications: IpoApplication[];
+  demats: IpoDematAccount[];
+  unblocks: string[] | undefined;
   deleting: string;
   canAdd: boolean;
   onAdd: (application: IpoApplication) => void;
@@ -80,10 +82,13 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
   onDelete: (application: IpoApplication) => void;
   onRecordResult: (application: IpoApplication) => void;
   onReceive: (application: IpoApplication) => void;
+  onUnblock: (application: IpoApplication) => void;
 }) {
   const listings = new Map(applications.map((application) => [application.company_id, application]));
   const repayments = applications.flatMap((application) => application.friend_repayment
     ? [{ application, repayment: application.friend_repayment }] : []);
+  const selfMandates = applications.filter((application) => application.not_allotted && application.funding_account_id
+    && demats.some((demat) => demat.id === application.demat_account_id && demat.designation === 'self'));
   const today = ipoTodayKey();
   return (
     <section className="surface-card" aria-labelledby="ipo-details-title">
@@ -183,6 +188,20 @@ function IpoApplicationDetails({ title, applications, deleting, canAdd, onAdd, o
           </div>
         </section>
       ) : null}
+      {selfMandates.length > 0 && unblocks ? <section className="ipo-friend-repayments" aria-labelledby="ipo-self-unblocks-title">
+        <h3 id="ipo-self-unblocks-title">My IPO mandate unblocks</h3>
+        <div className="account-list">{selfMandates.map((application) => {
+          const confirmed = unblocks.includes(application.id);
+          return <label className="account-row" key={application.id}>
+            <input type="checkbox" checked={confirmed} disabled={confirmed || Boolean(deleting)}
+              aria-label={`Confirm mandate unblocked for ${application.company} · ${application.holder}`}
+              onChange={() => onUnblock(application)} />
+            <span className="account-info"><b>{formatDematAccount(application.holder, application.demat, application.broker)}</b>
+              <small>{confirmed ? 'Mandate unblocked' : `Awaiting unblock in ${application.funding_account_name ?? 'bank account'}`}</small></span>
+            <span className="account-balance"><b>{formatMoney(application.amount)}</b></span>
+          </label>;
+        })}</div>
+      </section> : null}
     </section>
   );
 }
@@ -214,14 +233,31 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
   const [custom, setCustom] = useState(defaultIpoCustomRange);
   const [companySearch, setCompanySearch] = useState('');
   const [showPendingAmounts, setShowPendingAmounts] = useState(false);
+  const [selfUnblocks, setSelfUnblocks] = useState<string[]>();
   const refresh = useCallback(async () => {
     setError('');
     try {
-      setData(await loadIpoPortfolio());
+      const portfolio = await loadIpoPortfolio();
+      setData(portfolio);
+      if (portfolio.demat_accounts.some((demat) => demat.designation === 'self')) {
+        try { setSelfUnblocks(await loadSelfIpoUnblocks()); }
+        catch { setSelfUnblocks(undefined); }
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load your portfolio.');
     }
   }, []);
+  async function confirmUnblock(application: IpoApplication) {
+    setActionError('');
+    try {
+      await confirmSelfIpoUnblock(application.id);
+      setSelfUnblocks((current) => [...(current ?? []), application.id]);
+      onBalanceChanged();
+      onNotify('IPO mandate unblock confirmed.');
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : 'Could not confirm the unblock.');
+    }
+  }
   useEffect(() => { void refresh(); }, [refresh]);
 
   function closeForm() {
@@ -320,10 +356,11 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
       ) : section === 'demats' ? (
         <IpoDematAccounts demats={data.demat_accounts} ownerName={ownerName} adding={adding} onClose={onClose} onChanged={refresh} onNotify={onNotify} />
       ) : activeDetails ? (
-        <IpoApplicationDetails title={activeDetails.label} applications={selectedApplications} deleting={deleting}
+        <IpoApplicationDetails title={activeDetails.label} applications={selectedApplications} demats={data.demat_accounts}
+          unblocks={selfUnblocks} deleting={deleting}
           canAdd={data.add_application_supported === true} onAdd={(application) => { setActionError(''); setAddingTo(application); }}
           onBack={clearDetails} onEdit={(application) => { setActionError(''); setEditing(application); }} onDelete={(application) => void remove(application)}
-          onRecordResult={setRecordingResult} onReceive={setReceivingFrom} />
+          onRecordResult={setRecordingResult} onReceive={setReceivingFrom} onUnblock={(application) => void confirmUnblock(application)} />
       ) : (
         <>
           <div className="metrics-grid ipo-portfolio-metrics">
