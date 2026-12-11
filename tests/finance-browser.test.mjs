@@ -296,6 +296,80 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
 
 const waitForHeading = (page, name) => page.getByRole('heading', { name, exact: true }).first().waitFor();
 
+test('the themed clock validates, cancels, and persists precise transaction times', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const finance = {
+    types: [{ id: 'expense', kind: 'expense', is_standard: true }],
+    accounts: [{ id: 'bank', name: 'Bank', opening_balance: 1000, opening_balance_date: '2026-01-01', is_liability: false, is_active: true, deleted_at: null }],
+    categories: [{ id: 'food', name: 'Food', is_active: true, deleted_at: null }],
+    links: [{ category_id: 'food', transaction_type_id: 'expense' }], rejectWrite: true,
+  };
+  const { page } = await newPage(browser, [], undefined, undefined, finance);
+  await page.clock.setFixedTime(new Date('2026-12-12T09:07:00'));
+  await page.goto(origin + '/transactions'); await signIn(page);
+  await page.getByRole('button', { name: 'Add transaction', exact: true }).first().click();
+  const form = page.getByRole('dialog', { name: 'Add transaction', exact: true });
+  const time = form.getByRole('button', { name: 'Time', exact: true });
+  assert.equal(await page.locator('input[type=time]').count(), 0);
+  const clock = page.getByRole('dialog', { name: 'Time picker', exact: true });
+  await time.click();
+  await clock.getByLabel('Hour', { exact: true }).fill('13');
+  assert.equal(await clock.getByRole('button', { name: 'Done', exact: true }).isDisabled(), true);
+  await clock.getByLabel('Hour', { exact: true }).fill('12');
+  await clock.getByLabel('Minute', { exact: true }).fill('60');
+  assert.equal(await clock.getByRole('button', { name: 'Done', exact: true }).isDisabled(), true);
+  await clock.getByLabel('Minute', { exact: true }).fill('00');
+  await clock.getByRole('button', { name: 'PM', exact: true }).click();
+  await clock.getByRole('button', { name: 'Done', exact: true }).click();
+  await time.getByText('12:00 pm', { exact: true }).waitFor();
+  await time.click();
+  await clock.getByRole('button', { name: 'Hour 06', exact: true }).click();
+  await clock.getByLabel('Minute', { exact: true }).fill('23');
+  await clock.getByRole('button', { name: 'Done', exact: true }).click();
+  await time.getByText('6:23 pm', { exact: true }).waitFor();
+  await time.click();
+  await clock.getByLabel('Hour', { exact: true }).fill('03');
+  await clock.getByLabel('Hour', { exact: true }).press('Escape');
+  assert.equal(await clock.count(), 0);
+  await time.getByText('6:23 pm', { exact: true }).waitFor();
+  assert.equal(await time.evaluate((element) => document.activeElement === element), true);
+  await time.click();
+  await clock.getByRole('button', { name: 'Now', exact: true }).click();
+  assert.equal(await clock.getByLabel('Hour', { exact: true }).inputValue(), '09');
+  assert.equal(await clock.getByLabel('Minute', { exact: true }).inputValue(), '07');
+  await clock.getByRole('button', { name: 'Clear', exact: true }).click();
+  await time.getByText('Choose a time', { exact: true }).waitFor();
+  await time.click();
+  await clock.getByLabel('Hour', { exact: true }).fill('06');
+  await clock.getByLabel('Minute', { exact: true }).fill('23');
+  await clock.getByRole('button', { name: 'PM', exact: true }).click();
+  if (process.env.TIME_PICKER_PREVIEW_DIR) await page.screenshot({ path: join(process.env.TIME_PICKER_PREVIEW_DIR, 'time-picker-desktop.png') });
+  await clock.getByRole('button', { name: 'Done', exact: true }).click();
+  await form.getByLabel('Description', { exact: true }).fill('Lunch with a precise time');
+  await form.getByLabel('Amount (₹)', { exact: true }).fill('250');
+  for (const [label, choice] of [['Category', 'Food'], ['Account', 'Bank']]) {
+    await form.getByRole('combobox', { name: label, exact: true }).click();
+    await page.getByRole('option', { name: choice, exact: true }).click();
+  }
+  await form.getByRole('button', { name: 'Save transaction', exact: true }).click();
+  await form.getByText('This operation is unavailable for your account.').waitFor();
+  await time.getByText('6:23 pm', { exact: true }).waitFor();
+  finance.rejectWrite = false;
+  await form.getByRole('button', { name: 'Save transaction', exact: true }).click();
+  await form.waitFor({ state: 'hidden' });
+  const saved = page.getByRole('row').filter({ hasText: 'Lunch with a precise time' });
+  await saved.getByText('6:23 pm', { exact: true }).waitFor();
+  await page.reload(); await saved.getByText('6:23 pm', { exact: true }).waitFor();
+  await saved.getByRole('button', { name: 'Edit Lunch with a precise time', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit transaction', exact: true });
+  await edit.getByRole('button', { name: 'Time', exact: true }).getByText('6:23 pm', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await edit.getByRole('button', { name: 'Time', exact: true }).click();
+  const rect = await clock.boundingBox();
+  assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= 375 && rect.y + rect.height <= 812);
+  if (process.env.TIME_PICKER_PREVIEW_DIR) await page.screenshot({ path: join(process.env.TIME_PICKER_PREVIEW_DIR, 'time-picker-mobile.png') });
+});
+
 test('split bills save, reload, reject failed writes, and record repayments on website and phone', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const bank = 'ad0ca3d3-3319-418a-b769-293c9ea746bc';
@@ -591,12 +665,22 @@ test('the installed phone app opens entry first, saves a transaction, and restor
   await page.getByRole('option', { name: 'Groceries', exact: true }).click();
   await page.getByLabel('Description', { exact: true }).fill('Lunch');
   await page.getByLabel('Amount (₹)', { exact: true }).fill('30');
+  await page.locator('.phone-date summary').click();
+  await page.getByRole('button', { name: 'Time', exact: true }).click();
+  const clock = page.getByRole('dialog', { name: 'Time picker', exact: true });
+  await clock.getByRole('button', { name: 'Hour 06', exact: true }).click();
+  await clock.getByLabel('Minute', { exact: true }).fill('23');
+  await clock.getByRole('button', { name: 'PM', exact: true }).click();
+  const bounds = await clock.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 375);
+  await clock.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Save Transaction' }).click();
   await page.getByRole('alert').waitFor();
   assert.equal(posted, undefined);
   await page.getByRole('button', { name: 'Save Transaction' }).click();
   await page.getByRole('alert').waitFor();
   assert.equal(posted.amount, 30);
+  assert.equal(posted.time, '18:23');
   await page.getByRole('button', { name: 'Save Transaction' }).click();
   await page.getByText('Transaction saved', { exact: true }).waitFor();
   assert.match(insertIds[0], /^[a-f0-9-]{36}$/);
@@ -607,10 +691,17 @@ test('the installed phone app opens entry first, saves a transaction, and restor
   await page.getByRole('button', { name: /Lunch Cash/ }).click();
   await waitForHeading(page, 'Edit transaction');
   await page.getByLabel('Description', { exact: true }).fill('Lunch and tea');
+  await page.locator('.phone-date summary').click();
+  await page.getByRole('button', { name: 'Time', exact: true }).click();
+  await clock.getByLabel('Hour', { exact: true }).fill('12');
+  await clock.getByLabel('Minute', { exact: true }).fill('00');
+  await clock.getByRole('button', { name: 'AM', exact: true }).click();
+  await clock.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await page.getByText('Transaction saved', { exact: true }).waitFor();
   assert.equal(updated, 1);
   assert.equal(posted.name, 'Lunch and tea');
+  assert.equal(posted.time, '00:00');
   await page.goto(origin + '/mobile');
   await waitForHeading(page, 'New Transaction');
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();

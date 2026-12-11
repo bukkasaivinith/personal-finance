@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { RupeeInput } from '@/components/rupee-input';
 import { AccountCreateForm, AccountPicker, CategoryPicker, TransactionKindSelect, type AccountDraft } from '@/components/transaction-pickers';
 import { DatePicker } from '@/components/date-picker';
+import { TimePicker } from '@/components/time-picker';
 import { ModalShell } from '@/components/ui';
 const SplitBillForm = lazy(() => import('@/components/split-view').then((module) => ({ default: module.SplitBillForm })));
 import {
@@ -261,10 +262,7 @@ export function AddTransactionModal({
             <p className="modal-description full-field">The database update for the standard types is pending.</p>
           )}
           <DatePicker label="Date" value={date} onChange={setDate} />
-          <label>
-            Time
-            <input type="time" value={time} onChange={(event) => setTime(event.target.value)} />
-          </label>
+          <TimePicker label="Time" value={time} onChange={setTime} disabled={saving} />
         </div>
         {error ? <p className="form-error">{error}</p> : null}
         <div className="modal-actions">

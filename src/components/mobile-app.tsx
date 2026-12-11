@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useMemo, useRef, useState, type FormEvent 
 import { Link, useSearchParams } from 'react-router';
 import { Activity, ArrowDownLeft, ArrowLeft, ArrowLeftRight, ArrowUpRight, ChartNoAxesCombined, Check, ChevronRight, Eye, EyeOff, Filter, History, Home, LayoutGrid, List, ListChecks, LogOut, Users, Wallet } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
+import { TimePicker } from '@/components/time-picker';
 const SplitPage = lazy(() => import('@/components/split-view').then((module) => ({ default: module.SplitPage })));
 import { RupeeInput } from '@/components/rupee-input';
 import { Select } from '@/components/select';
@@ -296,7 +297,7 @@ export function MobileApp() {
                 <label className="phone-field"><span>Description</span><input maxLength={60} value={name} placeholder="e.g. Groceries" onChange={(event) => setName(event.target.value)} /></label>
                 <details className="phone-date"><summary>Date and time <span>{formatDate(date)}{time ? ' · ' + time : ''}</span></summary>
                   <div><DatePicker label="Date" value={date} onChange={setDate} />
-                    <label className="phone-field"><span>Time</span><input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></label></div>
+                    <TimePicker label="Time" value={time} onChange={setTime} disabled={saving} /></div>
                 </details>
                 <label className="phone-field phone-amount"><span>Amount (₹)</span>
                   <RupeeInput value={amount} onValueChange={setAmount} placeholder="0.00" />
