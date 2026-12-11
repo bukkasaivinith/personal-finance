@@ -1177,6 +1177,121 @@ test('finance entry screens use three fixed types and preserve legacy records', 
   assert.equal(await page.getByRole('combobox', { name: 'Transaction type' }).count(), 0);
 });
 
+test('Transaction analysis shares Analysis periods, dependent filters, comparison and amount limits', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const rows = [
+    { name: 'Lunch with friends', amount: 250, account_id: 'bank', account_name: 'Bank', category_id: 'food', category_name: 'Food', transaction_date: '2026-12-11' },
+    { name: 'Cinema', amount: 100, account_id: 'cash', account_name: 'Cash', category_id: 'movies', category_name: 'Movies', transaction_date: '2026-12-10' },
+    { name: 'Salary', amount: 1000, account_id: 'bank', account_name: 'Bank', transaction_kind: 'income', transaction_date: '2026-12-11' },
+    { name: 'Last month lunch', amount: 200, account_id: 'bank', account_name: 'Bank', category_id: 'food', category_name: 'Food', transaction_date: '2026-11-25' },
+    { name: 'Recurring bill', amount: 75, account_id: 'bank', account_name: 'Bank', category_id: 'bills', category_name: 'Bills', transaction_source: 'scheduled', transaction_date: '2026-12-11' },
+  ].map((row, index) => ({ ...transaction, ...row, id: 'filter-' + index }));
+  const { page } = await newPage(browser, rows);
+  await page.clock.setFixedTime(new Date('2026-12-11T12:00:00'));
+  await page.goto(origin + '/transactions'); await signIn(page);
+  await page.getByRole('navigation', { name: 'Transaction pages' }).getByRole('button', { name: 'Analysis', exact: true }).click();
+  const filters = page.locator('.transaction-analysis-filters');
+  assert.deepEqual(await filters.locator('.analytics-tabs button').allTextContents(), ['Daily', 'Weekly', 'Monthly', 'Yearly', 'All time', 'Custom']);
+  const table = page.locator('.transaction-analysis table');
+  await table.getByText('Lunch with friends', { exact: true }).waitFor();
+  assert.equal(await table.locator('tbody tr').count(), 4);
+  const choose = async (label, option) => {
+    await filters.getByRole('combobox', { name: label, exact: true }).click();
+    await page.getByRole('option', { name: option, exact: true }).click();
+  };
+  await choose('Account', 'Cash');
+  await filters.getByRole('combobox', { name: 'Category', exact: true }).click();
+  assert.deepEqual(await page.getByRole('option').allTextContents(), ['All', 'Movies']);
+  await page.getByRole('option', { name: 'Movies', exact: true }).click();
+  await table.getByText('Cinema', { exact: true }).waitFor();
+  assert.equal(await table.locator('tbody tr').count(), 1);
+  await filters.getByRole('button', { name: 'Daily', exact: true }).click();
+  await table.getByText('Lunch with friends', { exact: true }).waitFor();
+  assert.equal(await filters.getByRole('combobox', { name: 'Account', exact: true }).textContent(), 'All');
+  assert.equal(await filters.getByRole('combobox', { name: 'Category', exact: true }).textContent(), 'All');
+  await filters.getByRole('button', { name: 'Previous', exact: true }).click();
+  await table.getByText('Cinema', { exact: true }).waitFor();
+  await filters.getByRole('button', { name: 'Next', exact: true }).click();
+  await table.getByText('Lunch with friends', { exact: true }).waitFor();
+  await filters.getByRole('button', { name: 'Weekly', exact: true }).click();
+  await filters.getByRole('button', { name: 'Previous', exact: true }).click();
+  await filters.getByText('30 Nov 2026 – 06 Dec 2026', { exact: true }).waitFor();
+  await filters.getByRole('button', { name: 'Reset filters' }).click();
+  await choose('Type', 'Expense');
+  await filters.getByLabel('Minimum amount (₹)', { exact: true }).fill('150');
+  await table.getByText('Lunch with friends', { exact: true }).waitFor();
+  assert.equal(await table.locator('tbody tr').count(), 1);
+  await filters.getByRole('searchbox', { name: 'Search transactions' }).fill('bank');
+  await table.getByText('Lunch with friends', { exact: true }).waitFor();
+  await filters.getByRole('checkbox', { name: 'Compare with the previous period of equal length' }).check();
+  await page.locator('.transaction-analysis-metrics').getByText('Previous ₹200', { exact: true }).waitFor();
+  await filters.getByRole('button', { name: 'Yearly', exact: true }).click();
+  await table.getByText('Last month lunch', { exact: true }).waitFor();
+  await filters.getByRole('button', { name: 'All time', exact: true }).click();
+  assert.equal(await filters.getByRole('checkbox').count(), 0);
+  await filters.getByRole('button', { name: 'Custom', exact: true }).click();
+  await filters.locator('.date-picker').filter({ hasText: 'From' }).waitFor();
+  await filters.getByRole('button', { name: 'Reset filters' }).click();
+  assert.equal(await filters.getByRole('searchbox').inputValue(), '');
+  assert.equal(await filters.getByLabel('Minimum amount (₹)', { exact: true }).inputValue(), '');
+  await page.setViewportSize({ width: 375, height: 812 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
+test('Transaction analysis sends combined filters and comparison dates to the database', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page } = await newPage(browser, []);
+  await page.clock.setFixedTime(new Date('2026-12-11T12:00:00'));
+  const queries = [];
+  const facetQueries = [];
+  let rejected = false;
+  const row = { id: fixtureId, name: 'Scheduled lunch', kind: 'expense', source: 'scheduled', amount: 250,
+    date: '2026-12-11', time: null, category_id: 'food', category_name: 'Food', account_id: 'bank', account_name: 'Bank',
+    to_account_id: null, to_account_name: null, category_emoji: null, category_archived: false,
+    account_archived: false, to_account_archived: false, recurring_entry_id: null, investment_id: null };
+  await page.route((url) => url.origin === api && /\/rpc\/(get_finance_scope|get_finance_rows|get_finance_facets)$/.test(url.pathname), (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const name = new URL(route.request().url()).pathname.split('/').at(-1);
+    const input = route.request().postDataJSON();
+    const json = (data, status = 200) => route.fulfill({ status, json: data, headers: { 'access-control-allow-origin': '*' } });
+    if (name === 'get_finance_scope') return json({ version: 1 });
+    if (name === 'get_finance_facets') {
+      facetQueries.push(input);
+      return json({ from: '2026-12-11', to: '2026-12-11', facets: [row] });
+    }
+    queries.push(input);
+    if (rejected) return json({ code: 'XX000', message: 'PRIVATE_DATABASE_MESSAGE' }, 500);
+    return json({ rows: [row], total: 50, hasAny: true, income: 0, expense: 250 });
+  });
+  await page.goto(origin + '/transactions'); await signIn(page);
+  await page.getByRole('navigation', { name: 'Transaction pages' }).getByRole('button', { name: 'Analysis', exact: true }).click();
+  const controls = page.locator('.transaction-analysis-filters');
+  await page.locator('.transaction-analysis table').getByText('Scheduled lunch', { exact: true }).waitFor();
+  await page.locator('.transaction-analysis').getByRole('button', { name: 'Next', exact: true }).last().click();
+  await page.waitForFunction(() => document.querySelector('.table-pagination')?.textContent.includes('26'));
+  for (const [label, value] of [['Account', 'Bank'], ['Category', 'Food'], ['Type', 'Expense'], ['Source', 'Scheduled']]) {
+    await controls.getByRole('combobox', { name: label, exact: true }).click();
+    await page.getByRole('option', { name: value, exact: true }).click();
+  }
+  await controls.getByLabel('Minimum amount (₹)', { exact: true }).fill('100');
+  await controls.getByLabel('Maximum amount (₹)', { exact: true }).fill('300');
+  await controls.getByRole('searchbox').fill('bank');
+  await page.waitForResponse((response) => response.url().endsWith('/get_finance_rows') && response.request().postDataJSON().p_filters.search === 'bank');
+  const last = queries.at(-1);
+  assert.deepEqual(last.p_filters, { account: 'bank', category: 'food', kind: 'expense', source: 'scheduled',
+    minAmount: '100', maxAmount: '300', search: 'bank', from: '2026-12-01', to: '2026-12-11' });
+  assert.equal(last.p_offset, 0);
+  assert.ok(facetQueries.some((query) => query.p_from === '2026-12-01' && query.p_to === '2026-12-11' && query.p_savings === false));
+  await controls.getByRole('checkbox').check();
+  await page.waitForResponse((response) => response.url().endsWith('/get_finance_rows') && response.request().postDataJSON().p_limit === 1);
+  const previous = queries.findLast((query) => query.p_limit === 1);
+  assert.deepEqual(previous.p_filters, { ...last.p_filters, from: '2026-11-20', to: '2026-11-30' });
+  rejected = true;
+  await controls.getByRole('button', { name: 'Daily', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'Could not load your records' }).first().waitFor();
+  assert.equal(await page.getByText('PRIVATE_DATABASE_MESSAGE').count(), 0);
+});
+
 test('Analytics offers only filters matching the other selections and selected dates', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const now = new Date();

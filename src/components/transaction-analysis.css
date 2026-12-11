@@ -60,6 +60,11 @@
   margin-top: 12px;
 }
 
+.transaction-analysis-filters > .card-title-row,
+.transaction-analysis-filters > .transaction-filter-grid {
+  width: 100%;
+}
+
 @media (max-width: 560px) {
   .transaction-analysis .transaction-analysis-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));

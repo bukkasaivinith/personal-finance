@@ -1,3 +1,5 @@
+import { FinanceAnalysisControls } from '@/components/finance-analysis-controls';
+import { rangeForPreset, dateOffset, type AnalyticsRange } from '@/lib/finance-analysis-period';
 import { Select } from '@/components/select';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -14,7 +16,6 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
-import { DatePicker } from '@/components/date-picker';
 const SplitTransactionDetails = lazy(() => import('@/components/split-view').then((module) => ({ default: module.SplitTransactionDetails })));
 import { RupeeInput } from '@/components/rupee-input';
 import { EmptyPanel, Metric, ProgressRow, SectionHeading } from '@/components/ui';
@@ -46,11 +47,6 @@ import {
   emptyAnalyticsFilters,
   emptyTransactionAnalysisFilters,
   reconcileAnalyticsFilters,
-  transactionAnalysisOptions,
-  transactionAnalysisRange,
-  type AnalysisPeriod,
-  type AnalyticsFilters,
-  type TransactionAnalysisFilters,
 } from '@/lib/transaction-analysis';
 import { type TableReport, downloadReport } from '@/lib/report-export';
 import './transaction-analysis.css';
@@ -434,152 +430,90 @@ function ReportTransactionPage({ data, error, page, onPage, onEdit, onDelete }: 
 }
 
 function TransactionAnalysis({ transactions, report }: { transactions: Transaction[]; report?: FinanceScopeSummary | null }) {
-  const [period, setPeriod] = useState<AnalysisPeriod>('month');
-  const [periodOffset, setPeriodOffset] = useState(0);
-  const [filters, setFilters] = useState(emptyTransactionAnalysisFilters);
+  const [range, setRange] = useState<AnalyticsRange>('monthly');
+  const [offset, setOffset] = useState(0);
+  const monthly = rangeForPreset('monthly');
+  const [customFrom, setCustomFrom] = useState(monthly.from);
+  const [customTo, setCustomTo] = useState(monthly.to);
+  const [selectedFilters, setFilters] = useState(emptyTransactionAnalysisFilters);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [compare, setCompare] = useState(false);
   const [page, setPage] = useState(0);
-  const periodAnchor = new Date();
-  if (period === 'week') periodAnchor.setDate(periodAnchor.getDate() + periodOffset * 7);
-  else if (periodOffset) {
-    periodAnchor.setDate(1);
-    periodAnchor.setMonth(periodAnchor.getMonth() + periodOffset);
-  }
-  const presetRange = transactionAnalysisRange(period === 'custom' ? 'month' : period, periodAnchor);
-  if (periodOffset < 0 && period !== 'all' && period !== 'custom') {
-    if (period === 'week') presetRange.to = dateOffset(new Date(presetRange.from + 'T12:00:00'), 6);
-    else {
-      const start = new Date(presetRange.from + 'T12:00:00');
-      presetRange.to = dateOffset(new Date(start.getFullYear(), start.getMonth() + 1, 0), 0);
-    }
-  }
-  const { from, to } = period === 'custom' ? filters : presetRange;
-  const analysis = useMemo(
-    () => analyzeTransactions(transactions, { ...filters, from, to }),
-    [transactions, filters, from, to],
-  );
-  const facetRequest = useMemo(() => report ? (signal: AbortSignal) => loadFinanceFacets('', '', false, signal) : null, [report]);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => { setSearch(searchInput.trim()); setPage(0); }, 200);
+    return () => window.clearTimeout(timeout);
+  }, [searchInput]);
+  const { from, to } = range === 'custom' ? { from: customFrom, to: customTo }
+    : range === 'all' ? { from: '', to: '' } : rangeForPreset(range, offset);
+  const periodEntries = useMemo(() => analyzeTransactions(transactions,
+    { ...emptyTransactionAnalysisFilters, from, to }).matches, [transactions, from, to]);
+  const validRange = range === 'all' || Boolean(from && to && from <= to);
+  const facetRequest = useMemo(() => report && validRange
+    ? (signal: AbortSignal) => loadFinanceFacets(from, to, false, signal) : null, [report, validRange, from, to]);
   const facets = useFinanceReport(facetRequest);
-  const { categories, accounts } = useMemo(() => transactionAnalysisOptions(facets.data?.facets ?? transactions), [facets.data, transactions]);
-  const pageRequest = useMemo(() => report && !analysis.error
-    ? (signal: AbortSignal) => loadFinancePage({ ...filters, from, to }, page * transactionPageSize, signal)
-    : null, [report, analysis.error, filters, from, to, page]);
+  const periodFacets = facets.data?.facets ?? periodEntries;
+  const reconciled = useMemo(() => report && !facets.data ? selectedFilters
+    : reconcileAnalyticsFilters(periodFacets, selectedFilters), [report, facets.data, periodFacets, selectedFilters]);
+  if (validRange && reconciled !== selectedFilters) { setFilters({ ...selectedFilters, ...reconciled }); setPage(0); }
+  const filters = useMemo(() => ({ ...selectedFilters, ...reconciled, from, to, search }),
+    [selectedFilters, reconciled, from, to, search]);
+  const options = useMemo(() => analyticsFilterOptions(periodFacets, filters), [periodFacets, filters]);
+  const analysis = useMemo(() => analyzeTransactions(transactions, filters), [transactions, filters]);
+  const invalid = analysis.error || (!validRange ? 'Choose both dates in a valid range.' : '');
+  const pageRequest = useMemo(() => report && !invalid
+    ? (signal: AbortSignal) => loadFinancePage(filters, page * transactionPageSize, signal)
+    : null, [report, invalid, filters, page]);
   const result = useFinanceReport(pageRequest);
+  const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1 || 1);
+  const previousRange = useMemo(() => ({
+    from: from ? dateOffset(new Date(from + 'T12:00:00'), -days) : '',
+    to: from ? dateOffset(new Date(from + 'T12:00:00'), -1) : '',
+  }), [from, days]);
+  const previousRequest = useMemo(() => report && compare && range !== 'all' && !invalid
+    ? (signal: AbortSignal) => loadFinancePage({ ...filters, ...previousRange }, 0, signal, { limit: 1 })
+    : null, [report, compare, range, invalid, filters, previousRange]);
+  const previousResult = useFinanceReport(previousRequest);
+  const localPrevious = useMemo(() => !report && compare && range !== 'all' && !invalid
+    ? analyzeTransactions(transactions, { ...filters, ...previousRange }) : null,
+    [report, compare, range, invalid, transactions, filters, previousRange]);
+  const previous = compare && range !== 'all' ? previousResult.data ?? localPrevious : null;
   const totals = report ? result.data : analysis;
   const matchCount = report ? result.data?.total : analysis.matches.length;
-
-  function updateFilter<Key extends keyof TransactionAnalysisFilters>(key: Key, value: TransactionAnalysisFilters[Key]) {
-    setFilters((current) => ({ ...current, [key]: value }));
-    setPage(0);
-  }
-
   function reset() {
-    setPeriod('month');
-    setPeriodOffset(0);
-    setFilters(emptyTransactionAnalysisFilters);
-    setPage(0);
+    setRange('monthly'); setOffset(0); setCustomFrom(monthly.from); setCustomTo(monthly.to);
+    setFilters(emptyTransactionAnalysisFilters); setSearchInput(''); setSearch(''); setCompare(false); setPage(0);
   }
-
-  const periodLabel = from && to ? `${formatDate(from)} – ${formatDate(to)}`
-    : from ? `From ${formatDate(from)}`
-    : to ? `Through ${formatDate(to)}`
-    : 'All dates';
-
-  return (
-    <div className="transaction-analysis">
-      <div className="metrics-grid transaction-analysis-metrics" aria-live="polite">
-        <Metric label="Total income" value={analysis.error || !totals ? '—' : formatMoney(totals.income)} foot="Matching income entries" icon={<ArrowDownLeft size={16} />} />
-        <Metric label="Total expenses" value={analysis.error || !totals ? '—' : formatMoney(totals.expense)} foot="Matching expense entries" icon={<ArrowUpRight size={16} />} />
-        <Metric label="Money left" value={analysis.error || !totals ? '—' : formatMoney(totals.income - totals.expense)} foot="Income minus expenses" icon={<Wallet size={16} />} />
-      </div>
-      <section className="surface-card transaction-analysis-filters" aria-labelledby="transaction-filters-title">
-        <div className="card-title-row">
-          <div><h3 id="transaction-filters-title">Filters</h3><p>{periodLabel}</p></div>
-          <div className="finance-period-actions">
-            {period !== 'all' && period !== 'custom' ? <>
-              <button type="button" className="secondary-button" onClick={() => { setPeriodOffset((offset) => offset - 1); setPage(0); }}>Previous</button>
-              <button type="button" className="secondary-button" disabled={periodOffset >= 0} onClick={() => { setPeriodOffset((offset) => offset + 1); setPage(0); }}>Next</button>
-            </> : null}
-            <button type="button" className="text-button" onClick={reset}>Reset filters</button>
-          </div>
-        </div>
-        <div className="transaction-filter-grid">
-          <label className="transaction-filter-field">
-            <span>Period</span>
-            <Select aria-label="Period" value={period} onChange={(event) => { setPeriod(event.target.value as AnalysisPeriod); setPeriodOffset(0); setPage(0); }}>
-              <option value="month">This month</option>
-              <option value="last-month">Last month</option>
-              <option value="week">This week</option>
-              <option value="all">All time</option>
-              <option value="custom">Custom date range</option>
-            </Select>
-          </label>
-          {period === 'custom' ? (
-            <>
-              <DatePicker label="From" value={filters.from} max={filters.to || undefined} onChange={(value) => updateFilter('from', value)} placeholder="Any start date" clearable />
-              <DatePicker label="To" value={filters.to} min={filters.from || undefined} onChange={(value) => updateFilter('to', value)} placeholder="Any end date" clearable />
-            </>
-          ) : null}
-          <label className="transaction-filter-field">
-            <span>Minimum amount (₹)</span>
-            <RupeeInput placeholder="Any minimum" value={filters.minAmount} onValueChange={(value) => updateFilter('minAmount', value)} />
-          </label>
-          <label className="transaction-filter-field">
-            <span>Maximum amount (₹)</span>
-            <RupeeInput placeholder="Any maximum" value={filters.maxAmount} onValueChange={(value) => updateFilter('maxAmount', value)} />
-          </label>
-          <label className="transaction-filter-field">
-            <span>Category</span>
-            <Select aria-label="Category" value={filters.category} onChange={(event) => updateFilter('category', event.target.value)}>
-              <option value="">All categories</option>
-              {categories.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </Select>
-          </label>
-          <label className="transaction-filter-field">
-            <span>Account</span>
-            <Select aria-label="Account" value={filters.account} onChange={(event) => updateFilter('account', event.target.value)}>
-              <option value="">All accounts</option>
-              {accounts.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </Select>
-          </label>
-          <label className="transaction-filter-field">
-            <span>Kind</span>
-            <Select aria-label="Kind" value={filters.kind} onChange={(event) => updateFilter('kind', event.target.value as TransactionAnalysisFilters['kind'])}>
-              <option value="all">All types</option>
-              <option value="income">Income</option>
-              <option value="expense">{transactionKindLabels.expense}</option>
-              <option value="transfer">{transactionKindLabels.transfer}</option>
-            </Select>
-          </label>
-          <label className="transaction-filter-field">
-            <span>Source</span>
-            <Select aria-label="Source" value={filters.source} onChange={(event) => updateFilter('source', event.target.value as TransactionAnalysisFilters['source'])}>
-              <option value="all">All sources</option>
-              <option value="manual">Manual</option>
-              <option value="scheduled">Scheduled</option>
-              <option value="investment">Investment</option>
-            </Select>
-          </label>
-          <label className="transaction-filter-field">
-            <span>Search</span>
-            <input type="search" placeholder="Search transactions" value={filters.search} onChange={(event) => updateFilter('search', event.target.value)} />
-          </label>
-        </div>
-        {analysis.error ? <p role="alert" className="form-error">{analysis.error}</p> : null}
-        {facets.error ? <p role="alert" className="form-error">{facets.error}</p> : null}
-      </section>
-      <section className="surface-card" aria-labelledby="transaction-matches-title">
-        <div className="card-title-row">
-          <div>
-            <h3 id="transaction-matches-title">Matching transactions</h3>
-            {!analysis.error && matchCount !== undefined ? <p>{matchCount} {matchCount === 1 ? 'entry' : 'entries'}</p> : null}
-          </div>
-        </div>
-        {analysis.error ? <p className="card-note">Adjust the filters to see matching entries.</p>
-          : report ? <ReportTransactionPage data={result.data} error={result.error} page={page} onPage={setPage} />
-          : <PagedTransactionTable transactions={analysis.matches} page={page} onPage={setPage} />}
-      </section>
+  return <div className="transaction-analysis">
+    <div className="metrics-grid transaction-analysis-metrics" aria-live="polite">
+      <Metric label="Total income" value={invalid || !totals ? '—' : formatMoney(totals.income)} foot={previous ? 'Previous ' + formatMoney(previous.income) : 'Matching income entries'} icon={<ArrowDownLeft size={16} />} />
+      <Metric label="Total expenses" value={invalid || !totals ? '—' : formatMoney(totals.expense)} foot={previous ? 'Previous ' + formatMoney(previous.expense) : 'Matching expense entries'} icon={<ArrowUpRight size={16} />} />
+      <Metric label="Money left" value={invalid || !totals ? '—' : formatMoney(totals.income - totals.expense)} foot={previous ? 'Previous ' + formatMoney(previous.income - previous.expense) : 'Income minus expenses'} icon={<Wallet size={16} />} />
     </div>
-  );
+    <section className="surface-card analytics-controls transaction-analysis-filters" aria-labelledby="transaction-filters-title">
+      <div className="card-title-row"><h3 id="transaction-filters-title">Filters</h3><button type="button" className="text-button" onClick={reset}>Reset filters</button></div>
+      <FinanceAnalysisControls range={range} onRange={(value) => { setRange(value); setOffset(0); setPage(0); }}
+        offset={offset} onOffset={(value) => { setOffset(value); setPage(0); }} from={from} to={to}
+        customFrom={customFrom} customTo={customTo} onFrom={(value) => { setCustomFrom(value); setPage(0); }}
+        onTo={(value) => { setCustomTo(value); setPage(0); }} search={searchInput} onSearch={setSearchInput}
+        filters={filters} onFilters={(value) => { setFilters({ ...selectedFilters, ...value }); setPage(0); }}
+        options={options} compare={compare} onCompare={setCompare} />
+      <div className="transaction-filter-grid">
+        {([['minAmount', 'Minimum amount (₹)', 'Any minimum'], ['maxAmount', 'Maximum amount (₹)', 'Any maximum']] as const).map(([key, label, placeholder]) =>
+          <label className="transaction-filter-field" key={key}>{label}<RupeeInput placeholder={placeholder} value={selectedFilters[key]}
+            onValueChange={(value) => { setFilters({ ...selectedFilters, [key]: value }); setPage(0); }} /></label>)}
+      </div>
+      {invalid || facets.error || previousResult.error ? <p role="alert" className="form-error">{invalid || facets.error || previousResult.error}</p> : null}
+      {previous ? <p className="form-hint">Comparison period · {formatDate(previousRange.from)} – {formatDate(previousRange.to)}</p> : null}
+    </section>
+    <section className="surface-card" aria-labelledby="transaction-matches-title">
+      <div className="card-title-row"><div><h3 id="transaction-matches-title">Matching transactions</h3>
+        {!invalid && matchCount !== undefined ? <p>{matchCount} {matchCount === 1 ? 'entry' : 'entries'}</p> : null}</div></div>
+      {invalid ? <p className="card-note">Adjust the filters to see matching entries.</p>
+        : report ? <ReportTransactionPage data={result.data} error={result.error} page={page} onPage={setPage} />
+          : <PagedTransactionTable transactions={analysis.matches} page={page} onPage={setPage} />}
+    </section>
+  </div>;
 }
 
 export function TransactionsView({
@@ -779,37 +713,6 @@ export function AccountsView({
       </div>
     </>
   );
-}
-
-const analyticsPeriods = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly', all: 'All time', custom: 'Custom' } as const;
-type AnalyticsRange = keyof typeof analyticsPeriods;
-
-function dateOffset(date: Date, days: number): string {
-  const copy = new Date(date);
-  copy.setDate(copy.getDate() + days);
-  return `${copy.getFullYear()}-${String(copy.getMonth() + 1).padStart(2, '0')}-${String(copy.getDate()).padStart(2, '0')}`;
-}
-
-function rangeForPreset(range: Exclude<AnalyticsRange, 'custom' | 'all'>, offset = 0) {
-  const now = new Date();
-  if (range === 'monthly') {
-    if (offset) now.setDate(1);
-    now.setMonth(now.getMonth() + offset);
-    return { from: dateOffset(new Date(now.getFullYear(), now.getMonth(), 1), 0),
-      to: offset === 0 ? dateOffset(now, 0) : dateOffset(new Date(now.getFullYear(), now.getMonth() + 1, 0), 0) };
-  }
-  if (range === 'yearly') {
-    now.setFullYear(now.getFullYear() + offset);
-    return { from: `${now.getFullYear()}-01-01`, to: offset === 0 ? dateOffset(now, 0) : `${now.getFullYear()}-12-31` };
-  }
-  if (range === 'weekly') {
-    now.setDate(now.getDate() + offset * 7);
-    const mondayOffset = (now.getDay() + 6) % 7;
-    return { from: dateOffset(now, -mondayOffset), to: offset === 0 ? dateOffset(now, 0) : dateOffset(now, 6 - mondayOffset) };
-  }
-  now.setDate(now.getDate() + offset);
-  const day = dateOffset(now, 0);
-  return { from: day, to: day };
 }
 
 function statementAccount(transaction: AnalyticsTransaction): string {
@@ -1046,37 +949,11 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
   return <>
     <SectionHeading title="Analysis" description="See cash flow and recorded activity in your selected period." />
     <div className="analytics-controls surface-card">
-      <div className="analytics-tabs" aria-label="Analysis period">
-        {(Object.keys(analyticsPeriods) as AnalyticsRange[]).map((option) => (
-          <button key={option} type="button" className={range === option ? 'active' : ''} aria-pressed={range === option} onClick={() => { setRange(option); setRangeOffset(0); }}>{analyticsPeriods[option]}</button>
-        ))}
-      </div>
-      {range !== 'all' && range !== 'custom' ? <div className="finance-period-actions">
-        <button type="button" className="secondary-button" onClick={() => setRangeOffset((offset) => offset - 1)}>Previous</button>
-        <button type="button" className="secondary-button" disabled={rangeOffset >= 0} onClick={() => setRangeOffset((offset) => offset + 1)}>Next</button>
-      </div> : null}
-      {range === 'custom' ? <div className="analytics-date-range"><DatePicker label="From" value={customFrom} max={customTo || undefined} onChange={setCustomFrom} clearable /><DatePicker label="To" value={customTo} min={customFrom || undefined} onChange={setCustomTo} clearable /></div> : null}
-      {from && to ? <p>{formatDate(from)} – {formatDate(to)}</p> : null}
-      <label className="search-field finance-analytics-search">
-        <Search size={16} aria-hidden="true" />
-        <input type="search" aria-label="Search transactions" placeholder="Search transactions" value={searchInput}
-          onChange={(event) => {
-            const value = event.target.value;
-            setSearchInput(value);
-            if (!value.trim()) setReportSearch('');
-          }} />
-      </label>
-      <div className="form-grid finance-analytics-filters">
-        {([['account', 'Account', options.account], ['category', 'Category', options.category]] as const).map(([key, label, values]) =>
-          <label key={key}>{label}<Select aria-label={label} value={filters[key]} onChange={(event) => setFilters({ ...filters, [key]: event.target.value })}>
-            <option value="">All</option>{values.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </Select></label>)}
-        {([['kind', 'Type'], ['source', 'Source']] as const).map(([key, label]) =>
-          <label key={key}>{label}<Select aria-label={label} value={filters[key]} onChange={(event) => setFilters({ ...filters, [key]: event.target.value as AnalyticsFilters[typeof key] })}>
-            <option value="all">All</option>{options[key].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </Select></label>)}
-      </div>
-      {range !== 'all' ? <label className="recognition-check"><input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)} /> Compare with the previous period of equal length</label> : null}
+      <FinanceAnalysisControls range={range} onRange={(value) => { setRange(value); setRangeOffset(0); }}
+        offset={rangeOffset} onOffset={setRangeOffset} from={from} to={to}
+        customFrom={customFrom} customTo={customTo} onFrom={setCustomFrom} onTo={setCustomTo}
+        search={searchInput} onSearch={(value) => { setSearchInput(value); if (!value.trim()) setReportSearch(''); }}
+        filters={filters} onFilters={setFilters} options={options} compare={compare} onCompare={setCompare} />
     </div>
     {invalid || facets.error || serverResult.error ? <p className="form-error" role="alert">{invalid || facets.error || serverResult.error}</p>
       : report && !remote ? <p className="card-note" role="status">Loading analysis…</p> : <>
