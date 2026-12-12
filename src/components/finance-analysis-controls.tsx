@@ -6,17 +6,17 @@ import { analyticsFilterOptions, type AnalyticsFilters } from '@/lib/transaction
 
 import { analyticsPeriods, type AnalyticsRange } from '@/lib/finance-analysis-period';
 
-export function FinanceAnalysisControls({ range, onRange, offset, onOffset, from, to,
-  customFrom, customTo, onFrom, onTo, search, onSearch, filters, onFilters, options, compare, onCompare }: {
+type PeriodControlsProps = {
   range: AnalyticsRange; onRange: (value: AnalyticsRange) => void;
   offset: number; onOffset: (value: number) => void; from: string; to: string;
   customFrom: string; customTo: string; onFrom: (value: string) => void; onTo: (value: string) => void;
-  search: string; onSearch: (value: string) => void;
-  filters: AnalyticsFilters; onFilters: (value: AnalyticsFilters) => void;
-  options: ReturnType<typeof analyticsFilterOptions>; compare: boolean; onCompare: (value: boolean) => void;
-}) {
+  search: string; onSearch: (value: string) => void; periodLabel?: string; searchLabel?: string;
+};
+
+export function FinancePeriodControls({ range, onRange, offset, onOffset, from, to,
+  customFrom, customTo, onFrom, onTo, search, onSearch, periodLabel = 'Analysis period', searchLabel = 'Search transactions' }: PeriodControlsProps) {
   return <>
-    <div className="analytics-tabs" aria-label="Analysis period">
+    <div className="analytics-tabs" aria-label={periodLabel}>
       {(Object.keys(analyticsPeriods) as AnalyticsRange[]).map((option) => <button key={option} type="button"
         className={range === option ? 'active' : ''} aria-pressed={range === option} onClick={() => onRange(option)}>{analyticsPeriods[option]}</button>)}
     </div>
@@ -30,8 +30,23 @@ export function FinanceAnalysisControls({ range, onRange, offset, onOffset, from
     </div> : null}
     {from && to ? <p>{formatDate(from)} – {formatDate(to)}</p> : null}
     <label className="search-field finance-analytics-search"><Search size={16} aria-hidden="true" />
-      <input type="search" aria-label="Search transactions" placeholder="Search transactions" value={search} onChange={(event) => onSearch(event.target.value)} />
+      <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={search} onChange={(event) => onSearch(event.target.value)} />
     </label>
+  </>;
+}
+
+export function FinanceAnalysisControls({ range, onRange, offset, onOffset, from, to,
+  customFrom, customTo, onFrom, onTo, search, onSearch, filters, onFilters, options, compare, onCompare }: {
+  range: AnalyticsRange; onRange: (value: AnalyticsRange) => void;
+  offset: number; onOffset: (value: number) => void; from: string; to: string;
+  customFrom: string; customTo: string; onFrom: (value: string) => void; onTo: (value: string) => void;
+  search: string; onSearch: (value: string) => void;
+  filters: AnalyticsFilters; onFilters: (value: AnalyticsFilters) => void;
+  options: ReturnType<typeof analyticsFilterOptions>; compare: boolean; onCompare: (value: boolean) => void;
+}) {
+  return <>
+    <FinancePeriodControls range={range} onRange={onRange} offset={offset} onOffset={onOffset} from={from} to={to}
+      customFrom={customFrom} customTo={customTo} onFrom={onFrom} onTo={onTo} search={search} onSearch={onSearch} />
     <div className="form-grid finance-analytics-filters">
       {([['account', 'Account', options.account], ['category', 'Category', options.category]] as const).map(([key, label, values]) =>
         <label key={key}>{label}<Select aria-label={label} value={filters[key]} onChange={(event) => onFilters({ ...filters, [key]: event.target.value })}>

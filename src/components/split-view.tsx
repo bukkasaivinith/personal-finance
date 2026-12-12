@@ -1,10 +1,12 @@
-import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowDownLeft, ArrowLeft, Check, ChevronRight, Equal, Pencil, Plus, ReceiptText, Trash2 } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
 import { Select } from '@/components/select';
 import { RupeeInput } from '@/components/rupee-input';
+import { FinancePeriodControls } from '@/components/finance-analysis-controls';
+import { analyticsPeriods, rangeForPreset, type AnalyticsRange } from '@/lib/finance-analysis-period';
 import { useFinanceReport } from '@/lib/finance-reports';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { mobilePath, splitBillPath, viewPaths } from '@/lib/navigation';
 import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
 import { categoriesFor, formatDate, formatMoney, isUsable, parseAmount, todayKey,
@@ -219,19 +221,50 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
 }) {
   const ownerId = useCurrentFinanceProfile()?.id;
   const navigate = useNavigate();
-  const listPath = mobile ? `${mobilePath}?view=splits` : viewPaths.splits;
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const baseListPath = mobile ? `${mobilePath}?view=splits` : viewPaths.splits;
+  const previousList = (location.state as { splitListPath?: string } | null)?.splitListPath;
+  const listPath = previousList?.startsWith(baseListPath + (mobile ? '&' : '?')) ? previousList : baseListPath;
+  const requestedRange = params.get('period') ?? 'monthly';
+  const range: AnalyticsRange = Object.prototype.hasOwnProperty.call(analyticsPeriods, requestedRange) ? requestedRange as AnalyticsRange : 'monthly';
+  const requestedOffset = Number(params.get('offset') ?? 0);
+  const offset = Number.isInteger(requestedOffset) && requestedOffset <= 0 && requestedOffset >= -1000 ? requestedOffset : 0;
+  const monthly = rangeForPreset('monthly');
+  const customFrom = params.get('from') ?? monthly.from;
+  const customTo = params.get('to') ?? monthly.to;
+  const { from, to } = range === 'custom' ? { from: customFrom, to: customTo }
+    : range === 'all' ? { from: '', to: '' } : rangeForPreset(range, offset);
+  const validRange = range === 'all' || Boolean(from && to && from <= to);
+  const searchInput = params.get('search') ?? '';
+  const [search, setSearch] = useState(searchInput.trim());
   const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<SplitBill | 'new' | null>(startNew ? 'new' : null);
   const [paying, setPaying] = useState<string | null>(null);
   const [error, setError] = useState('');
+  useEffect(() => { setPage(0); }, [from, to]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setSearch(searchInput.trim()); setPage(0); }, 200);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+  function changeFilters(patch: Record<string, string>, replace = false) {
+    setPage(0);
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      for (const [key, value] of Object.entries(patch)) {
+        if (value || key === 'from' || key === 'to') next.set(key, value); else next.delete(key);
+      }
+      return next;
+    }, { replace });
+  }
   const request = useCallback(async (signal: AbortSignal) => {
-    if (!billId) return loadSplitBills(page * 50, signal);
     if (!ownerId) return [];
+    if (!billId) return loadSplitBills(ownerId, { from, to, search }, page * 50, signal);
     const bill = await loadSplitBill(billId, ownerId, signal);
     return bill ? [bill] : [];
-  }, [billId, ownerId, page]);
-  const { data: bills, error: loadError, loading } = useFinanceReport(request, revision);
+  }, [billId, ownerId, page, from, to, search]);
+  const { data: bills, error: loadError, loading } = useFinanceReport(billId || validRange ? request : null, revision);
   const accountNames = useMemo(() => new Map(accounts.map((account) => [account.id, account.name])), [accounts]);
 
   async function changed() {
@@ -272,9 +305,16 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
       <p>Your share and outstanding payments.</p></div>
       <button className="primary-button" type="button" onClick={() => setEditing('new')}><Plus size={17} /> Split a bill</button>
     </div>}
+    {!billId ? <div className="surface-card analytics-controls split-period-controls">
+      <FinancePeriodControls range={range} onRange={(value) => changeFilters({ period: value, offset: '' })}
+        offset={offset} onOffset={(value) => changeFilters({ offset: value ? String(value) : '' })} from={from} to={to}
+        customFrom={customFrom} customTo={customTo} onFrom={(value) => changeFilters({ from: value })} onTo={(value) => changeFilters({ to: value })}
+        search={searchInput} onSearch={(value) => changeFilters({ search: value }, true)} periodLabel="Split bill period" searchLabel="Search split bills" />
+    </div> : null}
+    {!billId && !validRange ? <p className="form-error" role="alert">Choose both dates in a valid range.</p> : null}
     {error || loadError ? <p className="form-error" role="alert">{error || loadError}</p> : null}
     {loading ? <p className="card-note" role="status">Loading split bills…</p> : null}
-    {bills?.length === 0 ? <div className="surface-card split-empty"><ReceiptText size={23} /><h3>{billId ? 'Split bill unavailable' : 'No split bills yet'}</h3><p>{billId ? 'This bill may have been deleted or is unavailable to your account.' : 'Add a bill to track shares and repayments.'}</p></div> : null}
+    {bills?.length === 0 ? <div className="surface-card split-empty"><ReceiptText size={23} /><h3>{billId ? 'Split bill unavailable' : 'No split bills found'}</h3><p>{billId ? 'This bill may have been deleted or is unavailable to your account.' : 'Try another period or search, or add a split bill.'}</p></div> : null}
     <div className={billId ? 'split-detail-container' : 'split-bill-list'}>{bills?.map((bill) => {
       const outstanding = bill.payer === 'me'
         ? bill.participants.reduce((sum, part) => sum + Math.round(splitOutstanding(bill, part.id) * 100), 0) / 100
@@ -287,7 +327,7 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
             <span><small>My share</small><strong>{formatMoney(bill.myShare)}</strong></span>
             <span className="split-bill-amount"><small>{bill.payer === 'me' ? 'To receive' : 'To pay'}</small><strong>{formatMoney(outstanding)}</strong></span></span>
         </>;
-      if (!billId) return <Link className="split-bill-link" to={splitBillPath(bill.id, mobile)} key={bill.id} aria-label={`View ${bill.name}`}>
+      if (!billId) return <Link className="split-bill-link" to={splitBillPath(bill.id, mobile)} state={{ splitListPath: location.pathname + location.search }} key={bill.id} aria-label={`View ${bill.name}`}>
         {overview}<ChevronRight size={16} className="split-chevron" />
       </Link>;
       return <article className="surface-card split-bill-page" key={bill.id}>
@@ -321,8 +361,8 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
         </div>
       </article>;
     })}</div>
-    {!billId && (page > 0 || bills?.length === 50) ? <div className="table-pagination"><button className="secondary-button" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
-      <button className="secondary-button" type="button" disabled={(bills?.length ?? 0) < 50} onClick={() => setPage(page + 1)}>Next</button></div> : null}
+    {!billId && (page > 0 || bills?.length === 50) ? <div className="table-pagination"><button className="secondary-button" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous page</button>
+      <button className="secondary-button" type="button" disabled={(bills?.length ?? 0) < 50} onClick={() => setPage(page + 1)}>Next page</button></div> : null}
   </section>;
 }
 

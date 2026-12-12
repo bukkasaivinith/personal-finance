@@ -73,8 +73,17 @@ function fail(error: { code?: string; message: string }, fallback: string): neve
   throw publicApiError(error, fallback);
 }
 
-export async function loadSplitBills(offset = 0, signal?: AbortSignal): Promise<SplitBill[]> {
-  let request = supabase.rpc('get_split_bills', { p_offset: offset, p_limit: 50 });
+const splitBillColumns = `id,name,bill_date,payer,payer_name,total_amount,my_share,category_id,account_id,my_transaction_id,
+  participants:split_participants(id,name,note,category_id,share),
+  payments:split_payments(id,participant_id,account_id,amount,paid_on,transaction_id)`;
+
+export async function loadSplitBills(ownerId: string, filters: { from: string; to: string; search: string },
+  offset = 0, signal?: AbortSignal): Promise<SplitBill[]> {
+  let request = supabase.from('split_bills').select(splitBillColumns).eq('user_id', ownerId)
+    .order('bill_date', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 49);
+  if (filters.from) request = request.gte('bill_date', filters.from);
+  if (filters.to) request = request.lte('bill_date', filters.to);
+  if (filters.search.trim()) request = request.ilike('name', `%${filters.search.trim().replace(/[\\%_]/g, '\\$&')}%`);
   if (signal) request = request.abortSignal(signal);
   const { data, error } = await request;
   if (error) fail(error, 'Could not load split bills.');
@@ -83,9 +92,7 @@ export async function loadSplitBills(offset = 0, signal?: AbortSignal): Promise<
 
 export async function loadSplitBill(id: string, ownerId: string, signal?: AbortSignal): Promise<SplitBill | null> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
-  let request = supabase.from('split_bills').select(`id,name,bill_date,payer,payer_name,total_amount,my_share,category_id,account_id,my_transaction_id,
-    participants:split_participants(id,name,note,category_id,share),
-    payments:split_payments(id,participant_id,account_id,amount,paid_on,transaction_id)`)
+  let request = supabase.from('split_bills').select(splitBillColumns)
     .eq('id', id).eq('user_id', ownerId);
   if (signal) request = request.abortSignal(signal);
   const { data, error } = await request.maybeSingle();

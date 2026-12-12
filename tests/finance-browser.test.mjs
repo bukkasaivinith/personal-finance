@@ -420,8 +420,17 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await page.route((url) => url.origin === api && url.pathname === '/rest/v1/split_bills', async (route) => {
     const url = new URL(route.request().url());
     assert.equal(url.searchParams.get('user_id'), 'eq.' + fixtureId);
-    const bill = bills.find((item) => 'eq.' + item.id === url.searchParams.get('id'));
-    return route.fulfill({ json: bill ?? null, headers: { 'access-control-allow-origin': '*' } });
+    let json;
+    if (url.searchParams.has('id')) json = bills.find((item) => 'eq.' + item.id === url.searchParams.get('id')) ?? null;
+    else {
+      let matching = bills.filter((bill) => url.searchParams.getAll('bill_date').every((value) =>
+        value.startsWith('gte.') ? bill.bill_date >= value.slice(4) : bill.bill_date <= value.slice(4)));
+      const query = url.searchParams.get('name')?.slice('ilike.%'.length, -1).toLowerCase();
+      if (query) matching = matching.filter((bill) => bill.name.toLowerCase().includes(query));
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      json = matching.slice(offset, offset + Number(url.searchParams.get('limit') ?? 50));
+    }
+    return route.fulfill({ json, headers: { 'access-control-allow-origin': '*' } });
   });
   await page.goto(origin + '/transactions');
   await signIn(page);
@@ -499,7 +508,7 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   page.on('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete bill', exact: true }).click();
-  await page.getByRole('heading', { name: 'No split bills yet' }).waitFor();
+  await page.getByRole('heading', { name: 'No split bills found' }).waitFor();
   await page.getByRole('button', { name: 'Back to entry' }).click();
   await page.getByRole('button', { name: 'Recent entries', exact: true }).click();
   await page.getByText('Your recent entries will appear here.', { exact: true }).waitFor();
@@ -519,6 +528,89 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await page.getByRole('button', { name: 'Recent entries', exact: true }).click();
   await page.getByRole('button', { name: /Dinner together/ }).getByText('₹250', { exact: true }).waitFor();
 });
+test('split bill periods filter before pagination and keep the selected view after opening details', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const { page } = await newPage(browser, [], undefined, undefined, { types: [], accounts: [], categories: [], links: [] });
+  await page.clock.setFixedTime(new Date('2026-12-12T12:00:00'));
+  const bills = [...Array.from({ length: 55 }, (_, index) => ({ name: 'December bill ' + index, date: '2026-12-12' })),
+    { name: 'Yesterday dinner', date: '2026-12-11' }, { name: 'Monday lunch', date: '2026-12-07' },
+    { name: 'Last month meal', date: '2026-11-30' }, { name: 'October dinner', date: '2026-10-31' },
+    { name: 'January trip', date: '2026-01-15' }, { name: 'Prior year trip', date: '2025-12-31' }]
+    .map((item, index) => ({ id: `b0000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+      name: item.name, bill_date: item.date, payer: 'me', payer_name: null, total_amount: 100,
+      my_share: 50, category_id: 'food', account_id: 'bank', my_transaction_id: 'linked', payments: [],
+      participants: [{ id: 'friend', name: 'Alex', note: '', category_id: null, share: 50 }] }));
+  const reads = [];
+  await page.route((url) => url.origin === api && url.pathname === '/rest/v1/split_bills', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    assert.equal(query.get('user_id'), 'eq.' + fixtureId);
+    const headers = { 'access-control-allow-origin': '*' };
+    if (query.has('id')) return route.fulfill({ json: bills.find((bill) => 'eq.' + bill.id === query.get('id')) ?? null, headers });
+    reads.push(query);
+    assert.equal(query.get('order'), 'bill_date.desc,id.desc');
+    assert.equal(query.get('limit'), '50');
+    const term = query.get('name')?.slice('ilike.%'.length, -1).toLowerCase() ?? '';
+    const rows = bills.filter((bill) => query.getAll('bill_date').every((bound) => bound.startsWith('gte.')
+      ? bill.bill_date >= bound.slice(4) : bill.bill_date <= bound.slice(4)) && bill.name.toLowerCase().includes(term))
+      .sort((a, b) => b.bill_date.localeCompare(a.bill_date) || b.id.localeCompare(a.id));
+    const offset = Number(query.get('offset') ?? 0);
+    return route.fulfill({ json: rows.slice(offset, offset + 50), headers });
+  });
+  await page.goto(origin + '/transactions/splits'); await signIn(page);
+  const controls = page.locator('.split-period-controls');
+  const list = page.locator('.split-bill-list');
+  const pick = (label) => controls.getByRole('button', { name: label, exact: true }).click();
+  await list.getByRole('link').first().waitFor();
+  assert.deepEqual(await controls.locator('.analytics-tabs button').allTextContents(), ['Daily','Weekly','Monthly','Yearly','All time','Custom']);
+  assert.deepEqual(reads.at(-1).getAll('bill_date'), ['gte.2026-12-01', 'lte.2026-12-12']);
+  assert.equal(await controls.getByRole('button', { name: 'Next', exact: true }).isDisabled(), true);
+  await pick('Previous'); await list.getByText('Last month meal', { exact: true }).waitFor();
+  assert.deepEqual(reads.at(-1).getAll('bill_date'), ['gte.2026-11-01', 'lte.2026-11-30']);
+  await pick('Next'); await list.getByRole('link').first().waitFor();
+  await pick('Daily'); await list.getByRole('link').first().waitFor();
+  await pick('Previous'); await list.getByText('Yesterday dinner', { exact: true }).waitFor();
+  await pick('Next'); await list.getByRole('link').first().waitFor();
+  await pick('Weekly'); await list.getByRole('link').first().waitFor();
+  await pick('Previous'); await list.getByText('Last month meal', { exact: true }).waitFor();
+  assert.deepEqual(reads.at(-1).getAll('bill_date'), ['gte.2026-11-30', 'lte.2026-12-06']);
+  await pick('Yearly'); await list.getByRole('link').first().waitFor();
+  await pick('Previous'); await list.getByText('Prior year trip', { exact: true }).waitFor();
+  assert.deepEqual(reads.at(-1).getAll('bill_date'), ['gte.2025-01-01', 'lte.2025-12-31']);
+  await pick('Custom');
+  const fromPicker = controls.locator('.date-picker').filter({ has: page.getByText('From', { exact: true }) });
+  await fromPicker.getByRole('button').click();
+  await page.getByRole('dialog', { name: 'From calendar' }).getByRole('button', { name: 'Today', exact: true }).click();
+  await list.getByRole('link').first().waitFor();
+  assert.deepEqual(reads.at(-1).getAll('bill_date'), ['gte.2026-12-12', 'lte.2026-12-12']);
+  await fromPicker.getByRole('button').click();
+  await page.getByRole('dialog', { name: 'From calendar' }).getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'Choose both dates in a valid range.' }).waitFor();
+  await pick('All time'); await list.getByRole('link').first().waitFor();
+  assert.deepEqual(reads.at(-1).getAll('bill_date'), []);
+  await page.getByRole('button', { name: 'Next page', exact: true }).click();
+  await list.getByText('October dinner', { exact: true }).waitFor();
+  await controls.getByRole('searchbox', { name: 'Search split bills' }).fill('October dinner');
+  await list.getByText('October dinner', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Previous page', exact: true }).waitFor({ state: 'hidden' });
+  assert.equal(await list.getByRole('link').count(), 1);
+  assert.equal(reads.at(-1).get('offset'), '0');
+  await list.getByRole('link', { name: 'View October dinner', exact: true }).click();
+  await page.locator('.split-bill-page').waitFor();
+  await page.getByRole('link', { name: 'Back to bills', exact: true }).click();
+  await list.getByText('October dinner', { exact: true }).waitFor();
+  await page.reload(); await list.getByText('October dinner', { exact: true }).waitFor();
+  assert.equal(await controls.getByRole('searchbox').inputValue(), 'October dinner');
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-periods-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(origin + '/mobile?view=splits');
+  await list.getByRole('link').first().waitFor();
+  await controls.getByRole('button', { name: 'Weekly', exact: true }).click();
+  await controls.getByRole('button', { name: 'Previous', exact: true }).click();
+  await list.getByText('Last month meal', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-periods-phone.png'), fullPage: true });
+});
+
 async function openFinancePage(page, name) {
   const sidebar = page.locator('.sidebar');
   const expand = sidebar.getByRole('button', { name: 'Expand Personal Financing', exact: true });

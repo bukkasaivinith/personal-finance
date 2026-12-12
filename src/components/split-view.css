@@ -2,6 +2,10 @@
 .split-page-heading { align-items: center; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; }
 .split-page-heading h2 { font-family: 'Playfair Display', Georgia, serif; font-size: 24px; font-weight: 500; letter-spacing: -.45px; margin: 0; }
 .split-page-heading p { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 7px 0 0; }
+.split-period-controls { gap: 12px; margin-bottom: 0; }
+.split-period-controls .finance-analytics-search { flex: 1 1 180px; }
+.split-period-controls .finance-period-actions { display: flex; gap: 8px; }
+.split-period-controls > p { margin-left: 0; }
 .split-editor { box-sizing: border-box; padding: 28px 30px; width: 100%; }
 .split-form { margin-top: 24px; }
 .split-editor .split-form { margin-top: 0; }
@@ -120,6 +124,9 @@
   .split-bill-summary-amounts { grid-column: 1 / -1; text-align: left; }
 }
 @media (max-width: 700px) {
+  .split-period-controls .analytics-tabs { display: flex; flex-wrap: wrap; width: 100%; }
+  .split-period-controls .analytics-tabs button { flex: 1 0 28%; }
+  .split-period-controls .finance-analytics-search { flex-basis: 100%; }
   .split-page { gap: 20px; }
   .split-page-heading h2 { font-size: 22px; }
   .split-editor { padding: 22px 18px; }
