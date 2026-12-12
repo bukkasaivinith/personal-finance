@@ -241,6 +241,7 @@ async function newPage(browser, transactions = [transaction], savingsActivity = 
       }
       if (name === 'get_ipo_portfolio') return json({ applications: [], demat_accounts: [], allotment_date_supported: true });
       if (name === 'get_self_ipo_unblocks') return json([]);
+      if (name === 'get_split_bill_totals') return json({ received: 0, waived: 0 });
       if (name === 'get_pending_ipo_repayments') return json([]);
       if (name === 'ipo_finance_links') return json({ accounts: [], investments: [] });
       if (athlete) {
@@ -383,7 +384,7 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   const { page } = await newPage(browser, [], undefined, undefined, finance);
   let bills = [];
   let reject = true;
-  await page.route((url) => url.origin === api && /\/rpc\/(get_finance_rows|get_finance_scope|get_split_bills|create_split_bill|update_split_bill|record_split_payment|record_split_waiver|delete_split_payment|delete_split_bill)$/.test(url.pathname), async (route) => {
+  await page.route((url) => url.origin === api && /\/rpc\/(get_finance_rows|get_finance_scope|get_split_bills|get_split_bill_totals|create_split_bill|update_split_bill|record_split_payment|record_split_waiver|delete_split_payment|delete_split_bill)$/.test(url.pathname), async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     const name = new URL(route.request().url()).pathname.split('/').at(-1);
     const input = route.request().postDataJSON();
@@ -403,6 +404,16 @@ test('split bills save, reload, reject failed writes, and record repayments on w
       return json({ rows, total: rows.length, hasAny: rows.length > 0, income: 0, expense: rows.reduce((sum, row) => sum + row.amount, 0) });
     }
     if (name === 'get_split_bills') return json(bills);
+    if (name === 'get_split_bill_totals') {
+      let received = 0, waived = 0;
+      for (const bill of bills) for (const payment of bill.payments) {
+        if ((input.p_from && payment.paid_on < input.p_from) || (input.p_to && payment.paid_on > input.p_to)
+          || !bill.name.toLowerCase().includes(input.p_search.toLowerCase())) continue;
+        if (payment.settlement_kind === 'waiver') waived += payment.amount;
+        else if (bill.payer === 'me') received += payment.amount;
+      }
+      return json({ received, waived });
+    }
     if (reject) return json({ code: '42501', message: 'Rejected' }, 403);
     if (name === 'create_split_bill') {
       assert.equal(input.p_total, 1000);
@@ -509,6 +520,9 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-details-desktop.png'), fullPage: true });
   await page.getByRole('link', { name: 'Back to bills', exact: true }).click();
   await page.getByRole('link', { name: 'View Dinner together', exact: true }).waitFor();
+  const cards = page.locator('.split-totals');
+  await cards.locator('.metric-card').filter({ hasText: 'Total received' }).getByText('₹100', { exact: true }).waitFor();
+  await cards.locator('.metric-card').filter({ hasText: 'Total waived off' }).getByText('₹50', { exact: true }).waitFor();
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-bills-desktop.png'), fullPage: true });
   await page.goBack();
   await page.locator('.split-bill-page').waitFor();
@@ -594,6 +608,28 @@ test('split bill periods filter before pagination and keep the selected view aft
       name: item.name, bill_date: item.date, payer: 'me', payer_name: null, total_amount: 100,
       my_share: 50, category_id: 'food', account_id: 'bank', my_transaction_id: 'linked', payments: [],
       participants: [{ id: 'friend', name: 'Alex', note: '', category_id: null, share: 50 }] }));
+  for (let index = 0; index < 55; index++) bills[index].payments.push({ id: 'receipt-' + index,
+    participant_id: 'friend', account_id: 'bank', amount: 2, paid_on: '2026-12-12', transaction_id: null, settlement_kind: 'payment' });
+  bills[0].payments.push({ id: 'waived-0', participant_id: 'friend', account_id: 'bank', amount: 3,
+    paid_on: '2026-12-12', paid_time: '18:00:00', transaction_id: 'expense-0', settlement_kind: 'waiver' });
+  bills.find((bill) => bill.name === 'Last month meal').payments.push({ id: 'old-bill-receipt', participant_id: 'friend',
+    account_id: 'bank', amount: 25, paid_on: '2026-12-10', transaction_id: null, settlement_kind: 'payment' });
+  bills.push({ ...bills[0], id: 'c0000000-0000-4000-8000-000000000001', name: 'Friend-paid bill', payer: 'friend', payer_name: 'Sam',
+    account_id: null, my_transaction_id: null, payments: [
+      { id: 'outgoing', participant_id: null, account_id: 'bank', amount: 5, paid_on: '2026-12-12', transaction_id: 'expense-out', settlement_kind: 'payment' },
+      { id: 'forgiven', participant_id: null, account_id: null, amount: 7, paid_on: '2026-12-12', transaction_id: null, settlement_kind: 'waiver' },
+    ] });
+  await page.route((url) => url.origin === api && url.pathname === '/rest/v1/rpc/get_split_bill_totals', (route) => {
+    const input = route.request().postDataJSON();
+    let received = 0, waived = 0;
+    for (const bill of bills) for (const payment of bill.payments) {
+      if ((input.p_from && payment.paid_on < input.p_from) || (input.p_to && payment.paid_on > input.p_to)
+        || !bill.name.toLowerCase().includes(input.p_search.toLowerCase())) continue;
+      if (payment.settlement_kind === 'waiver') waived += payment.amount;
+      else if (bill.payer === 'me') received += payment.amount;
+    }
+    return route.fulfill({ json: { received, waived }, headers: { 'access-control-allow-origin': '*' } });
+  });
   const reads = [];
   await page.route((url) => url.origin === api && url.pathname === '/rest/v1/split_bills', (route) => {
     const query = new URL(route.request().url()).searchParams;
@@ -614,15 +650,24 @@ test('split bill periods filter before pagination and keep the selected view aft
   const controls = page.locator('.split-period-controls');
   const list = page.locator('.split-bill-list');
   const pick = (label) => controls.getByRole('button', { name: label, exact: true }).click();
+  const totals = page.locator('.split-totals');
+  const assertTotals = async (received, waived) => {
+    await totals.locator('.metric-card').filter({ hasText: 'Total received' }).getByText(received, { exact: true }).waitFor();
+    await totals.locator('.metric-card').filter({ hasText: 'Total waived off' }).getByText(waived, { exact: true }).waitFor();
+  };
   await list.getByRole('link').first().waitFor();
   assert.deepEqual(await controls.locator('.analytics-tabs button').allTextContents(), ['Daily','Weekly','Monthly','Yearly','All time','Custom']);
   assert.deepEqual(reads.at(-1).getAll('bill_date'), ['gte.2026-12-01', 'lte.2026-12-12']);
+  await assertTotals('₹135', '₹10');
   assert.equal(await controls.getByRole('button', { name: 'Next', exact: true }).isDisabled(), true);
   await pick('Previous'); await list.getByText('Last month meal', { exact: true }).waitFor();
   assert.deepEqual(reads.at(-1).getAll('bill_date'), ['gte.2026-11-01', 'lte.2026-11-30']);
+  await assertTotals('₹0', '₹0');
   await pick('Next'); await list.getByRole('link').first().waitFor();
   await pick('Daily'); await list.getByRole('link').first().waitFor();
+  await assertTotals('₹110', '₹10');
   await pick('Previous'); await list.getByText('Yesterday dinner', { exact: true }).waitFor();
+  await assertTotals('₹0', '₹0');
   await pick('Next'); await list.getByRole('link').first().waitFor();
   await pick('Weekly'); await list.getByRole('link').first().waitFor();
   await pick('Previous'); await list.getByText('Last month meal', { exact: true }).waitFor();
@@ -643,10 +688,12 @@ test('split bill periods filter before pagination and keep the selected view aft
   assert.deepEqual(reads.at(-1).getAll('bill_date'), []);
   await page.getByRole('button', { name: 'Next page', exact: true }).click();
   await list.getByText('October dinner', { exact: true }).waitFor();
+  await assertTotals('₹135', '₹10');
   await controls.getByRole('searchbox', { name: 'Search split bills' }).fill('October dinner');
   await list.getByText('October dinner', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Previous page', exact: true }).waitFor({ state: 'hidden' });
   assert.equal(await list.getByRole('link').count(), 1);
+  await assertTotals('₹0', '₹0');
   assert.equal(reads.at(-1).get('offset'), '0');
   await list.getByRole('link', { name: 'View October dinner', exact: true }).click();
   await page.locator('.split-bill-page').waitFor();

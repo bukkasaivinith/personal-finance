@@ -4,6 +4,7 @@ import { DatePicker } from '@/components/date-picker';
 import { TimePicker } from '@/components/time-picker';
 import { Select } from '@/components/select';
 import { RupeeInput } from '@/components/rupee-input';
+import { Metric } from '@/components/ui';
 import { FinancePeriodControls } from '@/components/finance-analysis-controls';
 import { analyticsPeriods, rangeForPreset, type AnalyticsRange } from '@/lib/finance-analysis-period';
 import { useFinanceReport } from '@/lib/finance-reports';
@@ -12,7 +13,7 @@ import { mobilePath, splitBillPath, viewPaths } from '@/lib/navigation';
 import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
 import { categoriesFor, currentTimeKey, formatDate, formatMoney, formatTime, isUsable, parseAmount, todayKey,
   type Account, type CategoryOption, type StandardTransactionType } from '@/lib/finance';
-import { createSplitBill, deleteSplitBill, deleteSplitPayment, loadSplitBill, loadSplitBills,
+import { createSplitBill, deleteSplitBill, deleteSplitPayment, loadSplitBill, loadSplitBills, loadSplitBillTotals,
   loadSplitBillsForTransactions, recordSplitPayment, recordSplitWaiver, splitOutstanding, splitWaived, updateSplitBill,
   type SplitBill, type SplitDraft, type SplitPayment } from '@/lib/split-api';
 import './split-view.css';
@@ -317,6 +318,10 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
     return bill ? [bill] : [];
   }, [billId, ownerId, page, from, to, search]);
   const { data: bills, error: loadError, loading } = useFinanceReport(billId || validRange ? request : null, revision);
+  const totalsRequest = useMemo(() => !billId && !editing && ownerId && validRange
+    ? (signal: AbortSignal) => loadSplitBillTotals({ from, to, search }, signal) : null,
+  [billId, editing, ownerId, validRange, from, to, search]);
+  const totals = useFinanceReport(totalsRequest, revision);
   const accountNames = useMemo(() => new Map(accounts.map((account) => [account.id, account.name])), [accounts]);
 
   async function changed() {
@@ -366,6 +371,13 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
         customFrom={customFrom} customTo={customTo} onFrom={(value) => changeFilters({ from: value })} onTo={(value) => changeFilters({ to: value })}
         search={searchInput} onSearch={(value) => changeFilters({ search: value }, true)} periodLabel="Split bill period" searchLabel="Search split bills" />
     </div> : null}
+    {!billId ? <div className="metrics-grid two split-totals">
+      <Metric label="Total received" value={totals.data ? formatMoney(totals.data.received) : '—'}
+        foot="Repayments received in selected period" icon={<ArrowDownLeft size={17} />} />
+      <Metric label="Total waived off" value={totals.data ? formatMoney(totals.data.waived) : '—'}
+        foot="All split amounts waived in selected period" icon={<Ban size={17} />} />
+    </div> : null}
+    {!billId && totals.error ? <p className="form-error" role="alert">{totals.error}</p> : null}
     {!billId && !validRange ? <p className="form-error" role="alert">Choose both dates in a valid range.</p> : null}
     {error || loadError ? <p className="form-error" role="alert">{error || loadError}</p> : null}
     {loading ? <p className="card-note" role="status">Loading split bills…</p> : null}

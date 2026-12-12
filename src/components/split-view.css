@@ -6,6 +6,10 @@
 .split-period-controls .finance-analytics-search { flex: 1 1 180px; }
 .split-period-controls .finance-period-actions { display: flex; gap: 8px; }
 .split-period-controls > p { margin-left: 0; }
+.split-totals { margin-bottom: 0; }
+.split-totals .metric-value, .split-totals .metric-foot { display: block; }
+.split-totals .metric-value { overflow-wrap: anywhere; white-space: normal; }
+.split-totals .metric-foot { line-height: 1.5; }
 .split-editor { box-sizing: border-box; padding: 28px 30px; width: 100%; }
 .split-form { margin-top: 24px; }
 .split-editor .split-form { margin-top: 0; }

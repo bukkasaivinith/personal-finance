@@ -162,12 +162,21 @@ test('split bills keep bank cash, own expense, and repayments separate', async (
   assert.equal(clearedDebt.account_id, null);
   pending = await scalar("SELECT public.get_pending_transactions('all','',0,false)");
   assert.ok(!pending.rows.some((row) => row.id === 'split:' + sam.id || row.source_id === second));
+  assert.deepEqual(await scalar('SELECT public.get_split_bill_totals()'), { received: 150, waived: 675 },
+    'actual receipts exclude outgoing payments and all waivers');
+  assert.deepEqual(await scalar("SELECT public.get_split_bill_totals('2026-12-04','2026-12-04')"), { received: 0, waived: 675 });
+  assert.deepEqual(await scalar("SELECT public.get_split_bill_totals('2026-12-02','2026-12-02')"), { received: 150, waived: 0 });
+  assert.deepEqual(await scalar("SELECT public.get_split_bill_totals('2026-12-01','2026-12-01')"), { received: 0, waived: 0 },
+    'the cards use settlement dates, not the original bill date');
+  assert.deepEqual(await scalar("SELECT public.get_split_bill_totals(NULL,NULL,'corrected')"), { received: 150, waived: 475 });
+  await assert.rejects(scalar("SELECT public.get_split_bill_totals('2026-12-05','2026-12-04')"), /end date/);
 
   await login(other);
   assert.deepEqual(await scalar('SELECT public.get_split_bills()'), []);
   assert.equal(Number(await scalar('SELECT count(*) FROM public.split_bills')), 0);
   assert.equal(Number(await scalar('SELECT count(*) FROM public.split_participants')), 0);
   assert.equal(Number(await scalar('SELECT count(*) FROM public.split_payments')), 0);
+  assert.deepEqual(await scalar('SELECT public.get_split_bill_totals()'), { received: 0, waived: 0 });
   await assert.rejects(waive(randomUUID(), first, alexCorrected.id, 1), /unavailable/);
   await assert.rejects(db.query('SELECT public.delete_split_payment($1)', [partialWaiver]), /unavailable/);
   await assert.rejects(db.query('SELECT public.delete_split_bill($1)', [first]), /unavailable/);
@@ -177,6 +186,7 @@ test('split bills keep bank cash, own expense, and repayments separate', async (
   await login(owner);
   for (const id of [partialWaiver, fullWaiver, payableWaiver]) await db.query('SELECT public.delete_split_payment($1)', [id]);
   assert.equal(await expense(), 350, 'undoing waivers removes their expense records');
+  assert.deepEqual(await scalar('SELECT public.get_split_bill_totals()'), { received: 150, waived: 0 });
   assert.equal(await balance(), 900);
   pending = await scalar("SELECT public.get_pending_transactions('all','',0,false)");
   assert.equal(Number(pending.rows.find((row) => row.source_id === second).outstanding), 200);
@@ -197,4 +207,5 @@ test('split bills keep bank cash, own expense, and repayments separate', async (
   await db.query('SELECT public.delete_split_bill($1)', [third]);
   assert.equal(await expense(), 0, 'deleting a bill also removes waiver expenses atomically');
   assert.equal(await balance(), 2000);
+  assert.deepEqual(await scalar('SELECT public.get_split_bill_totals()'), { received: 0, waived: 0 });
 });
