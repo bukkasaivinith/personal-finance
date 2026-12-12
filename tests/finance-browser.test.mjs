@@ -435,18 +435,22 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   reject = false;
   await page.getByRole('button', { name: 'Create split bill', exact: true }).click();
   await page.waitForURL('**/transactions/splits');
-  await page.locator('.split-bill summary').click();
-  await page.getByText('₹750 to receive', { exact: true }).waitFor();
+  await page.locator('.split-bill > summary').click();
+  await page.locator('.split-bill-amount').getByText('₹750', { exact: true }).waitFor();
   await page.reload();
-  await page.locator('.split-bill summary').click();
+  await page.locator('.split-bill > summary').click();
   await page.getByRole('button', { name: 'Record repayment' }).first().click();
   const payment = page.locator('.split-payment-form');
   await payment.getByLabel('Amount (₹)', { exact: true }).fill('100');
   await payment.getByRole('combobox', { name: 'Received in account' }).click();
   await page.getByRole('option', { name: 'Bank', exact: true }).click();
   await payment.getByRole('button', { name: 'Record payment', exact: true }).click();
-  await page.getByText('₹650 to receive', { exact: true }).waitFor();
+  await page.locator('.split-bill-amount').getByText('₹650', { exact: true }).waitFor();
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-bills-desktop.png'), fullPage: true });
+  await page.locator('.split-bill > summary').click();
+  await page.locator('.split-payment-history > summary').click();
+  await page.getByRole('button', { name: 'Remove payment', exact: true }).waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-details-desktop.png'), fullPage: true });
   await openFinancePage(page, 'Transactions');
   const ownExpense = page.getByRole('row').filter({ hasText: 'Dinner together' });
   await ownExpense.getByText('₹250', { exact: false }).waitFor();
@@ -454,7 +458,7 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await ownExpense.getByText('₹250', { exact: false }).waitFor();
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(origin + '/mobile?view=splits');
-  await page.locator('.split-bill summary').waitFor();
+  await page.locator('.split-bill > summary').waitFor();
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-bills-phone.png'), fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.getByRole('button', { name: 'Split a bill', exact: true }).click();
@@ -462,7 +466,7 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-entry-phone.png'), fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.locator('.split-bill summary').click();
+  await page.locator('.split-bill > summary').click();
   page.on('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete bill', exact: true }).click();
   await page.getByRole('heading', { name: 'No split bills yet' }).waitFor();
@@ -480,7 +484,7 @@ test('split bills save, reload, reject failed writes, and record repayments on w
     await page.getByRole('option', { name: choice, exact: true }).click();
   }
   await page.getByRole('button', { name: 'Create split bill', exact: true }).click();
-  await page.locator('.split-bill summary').waitFor();
+  await page.locator('.split-bill > summary').waitFor();
   await page.getByRole('button', { name: 'Back to entry' }).click();
   await page.getByRole('button', { name: 'Recent entries', exact: true }).click();
   await page.getByRole('button', { name: /Dinner together/ }).getByText('₹250', { exact: true }).waitFor();
