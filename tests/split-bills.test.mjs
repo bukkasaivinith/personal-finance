@@ -92,6 +92,12 @@ test('split bills keep bank cash, own expense, and repayments separate', async (
   const repayment = randomUUID();
   await db.query('SELECT public.record_split_payment($1,$2,$3,$4,$5,$6)',
     [repayment, first, alexCorrected.id, wallet, 150, '2026-12-02']);
+  const paymentTime = await scalar('SELECT paid_time FROM public.split_payments WHERE id=$1', [repayment]);
+  assert.ok(paymentTime, 'older clients also get a saved server time');
+  assert.equal(await scalar('SELECT public.record_split_payment($1,$2,$3,$4,$5,$6)',
+    [repayment, first, alexCorrected.id, wallet, 150, '2026-12-02']), repayment, 'old-client retry stays idempotent');
+  await assert.rejects(db.query('SELECT public.record_split_payment($1,$2,$3,$4,$5,$6,$7)',
+    [repayment, first, alexCorrected.id, wallet, 150, '2026-12-02', paymentTime === '01:00:00' ? '02:00' : '01:00']), /different details/);
   assert.equal(await balance(), 1000);
   assert.equal(await balance(wallet), 250);
   assert.equal(await balance(wallet, '2026-12-01'), 100);
@@ -105,8 +111,15 @@ test('split bills keep bank cash, own expense, and repayments separate', async (
   const second = randomUUID();
   await create(second, 'friend', null, [{ name: 'Alex', share: 650 }, { name: 'Sam', share: 50 }], 1000, 300);
   assert.equal(await expense(), 250, 'a friend-paid bill does not debit the account before payment');
-  await db.query('SELECT public.record_split_payment($1,$2,$3,$4,$5,$6)',
-    [randomUUID(), second, null, bank, 100, '2026-12-03']);
+  const ownPayment = randomUUID();
+  await db.query('SELECT public.record_split_payment($1,$2,$3,$4,$5,$6,$7)',
+    [ownPayment, second, null, bank, 100, '2026-12-03', '14:10']);
+  assert.equal(await scalar('SELECT paid_time FROM public.split_payments WHERE id=$1', [ownPayment]), '14:10:00');
+  assert.equal(await scalar('SELECT transaction_time FROM public.transactions WHERE id=(SELECT transaction_id FROM public.split_payments WHERE id=$1)', [ownPayment]), '14:10:00');
+  assert.equal(await scalar('SELECT public.record_split_payment($1,$2,$3,$4,$5,$6,$7)',
+    [ownPayment, second, null, bank, 100, '2026-12-03', '14:10']), ownPayment);
+  await assert.rejects(db.query('SELECT public.record_split_payment($1,$2,$3,$4,$5,$6,$7)',
+    [randomUUID(), second, null, bank, 1, '2026-12-03', '24:00']), /valid payment/);
   assert.equal(await expense(), 350);
   assert.equal(await balance(), 900);
   const page = await scalar("SELECT public.get_finance_rows('{}'::jsonb,false,false,0,25,true)");

@@ -426,7 +426,7 @@ test('split bills save, reload, reject failed writes, and record repayments on w
     }
     if (name === 'record_split_payment') {
       bills[0].payments.push({ id: input.p_id, participant_id: input.p_participant_id,
-        account_id: input.p_account_id, amount: input.p_amount, paid_on: input.p_paid_on, transaction_id: null });
+        account_id: input.p_account_id, amount: input.p_amount, paid_on: input.p_paid_on, paid_time: input.p_paid_time, created_at: new Date().toISOString(), transaction_id: null });
       return json(input.p_id);
     }
     if (name === 'record_split_waiver') {
@@ -493,6 +493,12 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await payment.getByLabel('Amount (₹)', { exact: true }).fill('100');
   await payment.getByRole('combobox', { name: 'Received in account' }).click();
   await page.getByRole('option', { name: 'Bank', exact: true }).click();
+  await payment.getByRole('button', { name: 'Payment time', exact: true }).click();
+  const paymentClock = page.getByRole('dialog', { name: 'Payment time picker', exact: true });
+  await paymentClock.getByLabel('Hour', { exact: true }).fill('02');
+  await paymentClock.getByLabel('Minute', { exact: true }).fill('10');
+  await paymentClock.getByRole('button', { name: 'PM', exact: true }).click();
+  await paymentClock.getByRole('button', { name: 'Done', exact: true }).click();
   await payment.getByRole('button', { name: 'Record payment', exact: true }).click();
   await page.locator('.split-bill-amount').getByText('₹650', { exact: true }).waitFor();
   reject = true;
@@ -515,8 +521,20 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   assert.equal(bills[0].payments[1].paid_time, '18:23');
   await page.reload();
   await page.locator('.split-bill-amount').getByText('₹600', { exact: true }).waitFor();
-  await page.locator('.split-payment-history > summary').click();
-  await page.getByRole('button', { name: 'Remove payment', exact: true }).waitFor();
+  const history = page.getByRole('region', { name: 'Payment & waiver history', exact: true });
+  await history.getByRole('button', { name: 'Remove payment', exact: true }).waitFor();
+  assert.equal(await history.locator('summary').count(), 0, 'history cannot be collapsed');
+  assert.match(await history.locator(':scope > div').first().innerText(), /Waived.*6:23 pm/i);
+  assert.match(await history.locator(':scope > div').last().innerText(), /2:10 pm/i);
+  assert.equal(bills[0].payments[0].paid_time, '14:10');
+  bills[0].payments[0].paid_time = null;
+  bills[0].payments[0].created_at = '2026-12-13T08:40:00Z';
+  await page.reload();
+  await history.getByText(/Recorded at 2:10 pm/i).waitFor();
+  assert.match(await history.locator(':scope > div').first().innerText(), /Waived/);
+  bills[0].payments[0].paid_time = '14:10';
+  await page.reload();
+  await history.getByRole('button', { name: 'Remove payment', exact: true }).waitFor();
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-details-desktop.png'), fullPage: true });
   await page.getByRole('link', { name: 'Back to bills', exact: true }).click();
   await page.getByRole('link', { name: 'View Dinner together', exact: true }).waitFor();
@@ -555,7 +573,6 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-details-phone.png'), fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   page.on('dialog', (dialog) => dialog.accept());
-  await page.locator('.split-payment-history > summary').click();
   await page.getByRole('button', { name: 'Undo waiver', exact: true }).click();
   await page.locator('.split-bill-amount').getByText('₹650', { exact: true }).waitFor();
   await page.reload(); await page.locator('.split-bill-amount').getByText('₹650', { exact: true }).waitFor();

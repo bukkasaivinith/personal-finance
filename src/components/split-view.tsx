@@ -14,7 +14,7 @@ import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
 import { categoriesFor, currentTimeKey, formatDate, formatMoney, formatTime, isUsable, parseAmount, todayKey,
   type Account, type CategoryOption, type StandardTransactionType } from '@/lib/finance';
 import { createSplitBill, deleteSplitBill, deleteSplitPayment, loadSplitBill, loadSplitBills, loadSplitBillTotals,
-  loadSplitBillsForTransactions, recordSplitPayment, recordSplitWaiver, splitOutstanding, splitWaived, updateSplitBill,
+  loadSplitBillsForTransactions, recordedPaymentTime, recordSplitPayment, recordSplitWaiver, splitOutstanding, splitWaived, updateSplitBill,
   type SplitBill, type SplitDraft, type SplitPayment } from '@/lib/split-api';
 import './split-view.css';
 
@@ -184,6 +184,7 @@ function PaymentForm({ bill, participantId, accounts, onSaved, onCancel }: {
   const [amount, setAmount] = useState(String(outstanding));
   const [accountId, setAccountId] = useState('');
   const [date, setDate] = useState(todayKey());
+  const [time, setTime] = useState(currentTimeKey());
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const requestId = useRef(crypto.randomUUID());
@@ -192,10 +193,12 @@ function PaymentForm({ bill, participantId, accounts, onSaved, onCancel }: {
     const value = parseAmount(amount);
     if (!Number.isFinite(value) || value <= 0 || value > outstanding) return setError('Enter an amount within the unpaid balance.');
     if (!accountId) return setError('Choose an account.');
+    if (!date || date < bill.billDate || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time))
+      return setError('Choose a date on or after the bill and a valid time.');
     setSaving(true);
     setError('');
     try {
-      await recordSplitPayment({ billId: bill.id, participantId, accountId, amount: value, paidOn: date }, requestId.current);
+      await recordSplitPayment({ billId: bill.id, participantId, accountId, amount: value, paidOn: date, paidTime: time }, requestId.current);
       await onSaved();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not record this payment.');
@@ -210,7 +213,8 @@ function PaymentForm({ bill, participantId, accounts, onSaved, onCancel }: {
         <option value="">Choose account</option>{accounts.filter(isUsable).map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
       </Select>
     </label>
-    <DatePicker label="Date" value={date} onChange={setDate} />
+    <DatePicker label="Date" value={date} min={bill.billDate} onChange={setDate} />
+    <TimePicker label="Payment time" value={time} onChange={setTime} clearable={false} disabled={saving} />
     {error ? <p className="form-error" role="alert">{error}</p> : null}
     <div><button className="primary-button" disabled={saving} type="submit">{saving ? 'Saving…' : 'Record payment'}</button>
       <button className="text-button" disabled={saving} type="button" onClick={onCancel}>Cancel</button></div>
@@ -430,10 +434,10 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
                   onSaved={changed} onCancel={() => setWaiving(null)} /> : null}</div>;
             })}
           </div>
-          {bill.payments.length ? <details className="split-payment-history"><summary>Payment & waiver history <span>{bill.payments.length}</span><ChevronRight size={13} /></summary>
-            {bill.payments.map((payment) => <div key={payment.id}><span>{payment.kind === 'waiver' ? 'Waived · ' : ''}{formatDate(payment.paidOn)}{payment.paidTime ? ` · ${formatTime(payment.paidTime)}` : ''}{payment.accountId ? ` · ${accountNames.get(payment.accountId) ?? 'Account'}` : ''}
+          {bill.payments.length ? <section className="split-payment-history" aria-label="Payment & waiver history"><h3>Payment & waiver history <span>{bill.payments.length}</span></h3>
+            {bill.payments.map((payment) => <div key={payment.id}><span>{payment.kind === 'waiver' ? 'Waived · ' : ''}{formatDate(payment.paidOn)}{payment.paidTime ? ` · ${formatTime(payment.paidTime)}` : recordedPaymentTime(payment) ? ` · Recorded at ${formatTime(recordedPaymentTime(payment)!)}` : ' · Time not recorded'}{payment.accountId ? ` · ${accountNames.get(payment.accountId) ?? 'Account'}` : ''}
               {bill.payer === 'me' ? ` · ${bill.participants.find((part) => part.id === payment.participantId)?.name ?? 'Friend'}` : ''}</span>
-              <strong>{formatMoney(payment.amount)}</strong><button className="ghost-button danger" type="button" aria-label={payment.kind === 'waiver' ? 'Undo waiver' : 'Remove payment'} onClick={() => void removePayment(payment)}><Trash2 size={15} /></button></div>)}</details> : null}
+              <strong>{formatMoney(payment.amount)}</strong><button className="ghost-button danger" type="button" aria-label={payment.kind === 'waiver' ? 'Undo waiver' : 'Remove payment'} onClick={() => void removePayment(payment)}><Trash2 size={15} /></button></div>)}</section> : null}
           <div className="split-bill-actions"><button className="text-button" type="button" disabled={hasPayments} title={hasPayments ? 'Remove payments and waivers before editing' : undefined} onClick={() => setEditing(bill)}><Pencil size={15} /> Edit bill</button>
             <button className="text-button danger" type="button" onClick={() => void removeBill(bill)}><Trash2 size={15} /> Delete bill</button></div>
         </div>

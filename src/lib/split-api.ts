@@ -16,6 +16,7 @@ export type SplitPayment = {
   amount: number;
   paidOn: string;
   paidTime: string | null;
+  createdAt: string | null;
   kind: 'payment' | 'waiver';
   transactionId: string | null;
 };
@@ -54,8 +55,14 @@ type SplitRow = {
   participants: { id: string; name: string; note: string; category_id: string | null; share: number | string }[];
   payments: { id: string; participant_id: string | null; account_id: string | null;
     amount: number | string; paid_on: string; paid_time?: string | null;
-    settlement_kind?: SplitPayment['kind']; transaction_id: string | null }[];
+    created_at?: string; settlement_kind?: SplitPayment['kind']; transaction_id: string | null }[];
 };
+
+export function recordedPaymentTime(payment: Pick<SplitPayment, 'createdAt'>): string | null {
+  if (!payment.createdAt || !Number.isFinite(Date.parse(payment.createdAt))) return null;
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit',
+    second: '2-digit', hourCycle: 'h23' }).format(new Date(payment.createdAt));
+}
 
 function mapBill(row: SplitRow): SplitBill {
   return {
@@ -68,8 +75,10 @@ function mapBill(row: SplitRow): SplitBill {
     payments: row.payments.map((payment) => ({
       id: payment.id, participantId: payment.participant_id, accountId: payment.account_id,
       amount: Number(payment.amount), paidOn: payment.paid_on, transactionId: payment.transaction_id,
-      paidTime: payment.paid_time ?? null, kind: payment.settlement_kind ?? 'payment',
-    })),
+      paidTime: payment.paid_time ?? null, createdAt: payment.created_at ?? null, kind: payment.settlement_kind ?? 'payment',
+    })).sort((a, b) => b.paidOn.localeCompare(a.paidOn)
+      || (b.paidTime ?? recordedPaymentTime(b) ?? '').localeCompare(a.paidTime ?? recordedPaymentTime(a) ?? '')
+      || (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.id.localeCompare(a.id)),
   };
 }
 
@@ -115,7 +124,6 @@ export async function loadSplitBill(id: string, ownerId: string, signal?: AbortS
   if (!data) return null;
   const bill = mapBill(data as SplitRow);
   bill.participants.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  bill.payments.sort((a, b) => a.paidOn.localeCompare(b.paidOn) || a.id.localeCompare(b.id));
   return bill;
 }
 
@@ -154,11 +162,11 @@ export async function updateSplitBill(id: string, draft: SplitDraft): Promise<vo
 }
 
 export async function recordSplitPayment(input: {
-  billId: string; participantId: string | null; accountId: string; amount: number; paidOn: string;
+  billId: string; participantId: string | null; accountId: string; amount: number; paidOn: string; paidTime: string;
 }, id = crypto.randomUUID()): Promise<string> {
   const { data, error } = await supabase.rpc('record_split_payment', {
     p_id: id, p_bill_id: input.billId, p_participant_id: input.participantId,
-    p_account_id: input.accountId, p_amount: input.amount, p_paid_on: input.paidOn,
+    p_account_id: input.accountId, p_amount: input.amount, p_paid_on: input.paidOn, p_paid_time: input.paidTime,
   });
   if (error) fail(error, 'Could not record the payment.');
   return String(data);

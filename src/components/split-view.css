@@ -100,10 +100,8 @@
 .split-payment-fields > div:last-child { align-items: center; display: flex; flex-wrap: wrap; gap: 15px; grid-column: 1 / -1; }
 .split-payment-fields > .form-error { grid-column: 1 / -1; }
 .split-payment-history { border-top: 1px solid var(--line); padding-top: 13px; }
-.split-payment-history > summary { align-items: center; color: var(--muted); cursor: pointer; display: flex; font-size: 11px; gap: 9px; list-style: none; min-height: 32px; }
-.split-payment-history > summary::-webkit-details-marker { display: none; }
-.split-payment-history[open] > summary svg { transform: rotate(90deg); }
-.split-payment-history > summary span { color: var(--green); font-size: 10px; }
+.split-payment-history > h3 { align-items: center; color: var(--muted); display: flex; font-family: inherit; font-size: 12px; font-weight: 500; gap: 9px; margin: 0 0 6px; min-height: 32px; }
+.split-payment-history > h3 span { color: var(--green); font-size: 10px; }
 .split-payment-history > div { align-items: center; display: flex; font-size: 11px; gap: 12px; padding: 9px 0; }
 .split-payment-history > div > span { color: var(--muted); flex: 1; line-height: 1.6; }
 .split-payment-history > div strong { font-weight: 500; }

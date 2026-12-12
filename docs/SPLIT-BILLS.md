@@ -8,11 +8,13 @@ For the summary cards, apply `supabase/migrations/20261212190000_split_bill_tota
 
 Analysis also shows **Total waived off**, using the same summary function and the selected period's actual waiver dates. It summarizes all split waivers in the period independently of the statement's account, category, type, source and search filters. All time passes no date bounds, including debt-only waivers outside the transaction statement's date range. The card is informational and does not add the waived expense a second time. If the summary function is unavailable, its card shows the error while the rest of Analysis continues to work.
 
+Apply `supabase/migrations/20261213100000_split_payment_times.sql` before deploying the payment-time update. History is always expanded, newest payment date/time first. Older records without a payment time show a clearly labelled recording time from their saved creation timestamp (India time), or “Time not recorded” if unavailable. New payment times are stored with the settlement and any linked expense; no historical payment times are invented.
+
 Open Personal Financing → Split bills, or Add transaction → Split this bill with friends. The phone entry screen also has Split this bill and View split bills buttons.
 
 Enter the full bill, who paid, your expense category, and the number of friends. Equal shares are suggested, with any remainder of a paisa assigned deterministically. Shares can be changed and must add up to the bill. Friend categories and notes describe their shares; only the user's share contributes to expense reports.
 
-When the user pays ₹1,000 and their share is ₹250, the account decreases by ₹1,000 and expense reports show ₹250. Friends' repayments increase the receiving account and reduce the outstanding amount, without being classified as income. Each repayment supports an amount, account, and date.
+When the user pays ₹1,000 and their share is ₹250, the account decreases by ₹1,000 and expense reports show ₹250. Friends' repayments increase the receiving account and reduce the outstanding amount, without being classified as income. Each repayment supports an amount, account, date and time.
 
 When a friend pays, the user's share is owed until Record payment is used. That action creates the user's expense and reduces the selected account. Do not also enter the same payment as an ordinary transaction.
 
