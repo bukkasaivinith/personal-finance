@@ -84,10 +84,10 @@ export const workspaceNavigation: NavItem[] = [
   { id: 'overview', label: 'Dashboard', icon: Home },
   { id: 'transactions', label: 'Transactions', icon: ArrowLeftRight },
   { id: 'splits', label: 'Split bills', icon: Users },
-  { id: 'pending', label: 'Pending transactions', icon: Hourglass },
   { id: 'analytics', label: 'Analysis', icon: BarChart3 },
   { id: 'accounts', label: 'Accounts', icon: Wallet },
   { id: 'savings', label: 'Savings', icon: PiggyBank },
+  { id: 'pending', label: 'Pending transactions', icon: Hourglass },
   { id: 'setup', label: 'Categories', icon: Tags },
   { id: 'recurring', label: 'Recurring', icon: CalendarDays },
 ];

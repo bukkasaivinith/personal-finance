@@ -826,7 +826,7 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
     assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#finance-navigation').isVisible(), true);
     assert.deepEqual(await page.locator('#finance-navigation a').allTextContents(),
-      ['Dashboard', 'Transactions', 'Split bills', 'Pending transactions', 'Analysis', 'Accounts', 'Savings', 'Categories', 'Recurring']);
+      ['Dashboard', 'Transactions', 'Split bills', 'Analysis', 'Accounts', 'Savings', 'Pending transactions', 'Categories', 'Recurring']);
     await openFinancePage(page, 'Transactions');
     await waitForHeading(page, 'Transactions');
     await page.reload();
