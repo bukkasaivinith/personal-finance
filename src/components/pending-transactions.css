@@ -15,7 +15,7 @@
 .pending-direction.pay { background: #f8ede9; color: var(--red); }
 .pending-person { flex: 1; min-width: 150px; }
 .pending-person > strong { font-size: 14px; }
-.pending-person p { color: var(--ink); font-size: 12px; margin: 5px 0; }
+.pending-person .pending-description { color: var(--ink); display: block; font-size: 12px; margin: 5px 0; }
 .pending-person small { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 10px; gap: 8px; line-height: 1.7; }
 .pending-person small span { background: #f2f5ef; border: 1px solid var(--line); border-radius: 5px; color: var(--green); padding: 1px 6px; }
 .pending-amount { margin-left: auto; text-align: right; }
@@ -31,6 +31,21 @@
 .pending-empty svg { color: var(--green); }
 .pending-empty h3 { color: var(--ink); margin-top: 12px; }
 .pending-empty p { font-size: 12px; }
+.pending-row-open { align-items: center; background: none; border: 0; border-radius: 8px; color: inherit; display: flex; flex: 1; font: inherit; gap: 16px; min-width: 0; padding: 5px 0; text-align: left; }
+.pending-row-open:hover .pending-person > strong { color: var(--green); text-decoration: underline; text-underline-offset: 4px; }
+.pending-row-open:focus-visible { outline: 2px solid var(--green); outline-offset: 5px; }
+.pending-details-heading h3 { font-family: 'Playfair Display', Georgia, serif; font-size: 23px; font-weight: 500; margin: 0; }
+.pending-details-heading p { color: var(--muted); font-size: 12px; margin-top: 7px; }
+.pending-context { color: var(--muted); font-size: 12px; line-height: 1.8; }
+.pending-facts { border-top: 1px solid var(--line); display: grid; gap: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 20px 0; padding-top: 20px; }
+.pending-facts dt { color: var(--muted); font-size: 11px; }
+.pending-facts dd { font-size: 13px; line-height: 1.6; margin: 5px 0 0; overflow-wrap: anywhere; }
+.pending-facts-total dd { color: var(--green); font-family: 'Playfair Display', Georgia, serif; font-size: 23px; }
+.pending-details-history { border-top: 1px solid var(--line); padding-top: 16px; }
+.pending-details-history h3 { font-size: 15px; font-weight: 500; margin: 0 0 12px; }
+.pending-details-history > div { align-items: center; display: flex; font-size: 12px; gap: 15px; justify-content: space-between; padding: 8px 0; }
+.pending-details-history > div span { color: var(--muted); }
+.pending-details .primary-button { text-decoration: none; }
 @media(max-width:700px) {
   .pending-metrics { gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .pending-metrics > :last-child { grid-column: 1 / -1; }
@@ -40,4 +55,5 @@
   .pending-amount strong { font-size: 22px; }
   .pending-toolbar .search-field { flex-basis: 100%; max-width: none; }
   .pending-payment-history { margin-left: 0; }
+  .pending-row-open { flex-basis: 100%; gap: 12px; }
 }

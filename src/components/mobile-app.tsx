@@ -187,7 +187,7 @@ export function MobileApp() {
   }
 
   function editEntry(row: Transaction) {
-    if (row.splitBillId) { open('splits'); return; }
+    if (row.splitBillId) { setParams({ view: 'splits', bill: row.splitBillId }); return; }
     setEditingId(row.id);
     setKind(row.kind);
     setAmount(String(row.amount));
@@ -318,7 +318,7 @@ export function MobileApp() {
 
       {(view === 'splits' || view === 'split-new') && (finance.loadError
         ? <p className="form-error" role="alert">{finance.loadError}</p>
-        : finance.data ? <Suspense fallback={<p role="status">Loading split bills…</p>}><SplitPage key={view} accounts={finance.data.accounts} categories={finance.data.categories}
+        : finance.data ? <Suspense fallback={<p role="status">Loading split bills…</p>}><SplitPage key={`${view}:${params.get('bill') ?? ''}`} mobile billId={view === 'splits' ? params.get('bill') ?? undefined : undefined} accounts={finance.data.accounts} categories={finance.data.categories}
             standardTypes={finance.data.standardTypes} startNew={view === 'split-new'} onChanged={async () => {
               setRevision((current) => current + 1);
               await finance.refresh();

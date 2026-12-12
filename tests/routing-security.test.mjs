@@ -18,7 +18,8 @@ const { viewPaths, financePageRoutes, mobilePath, browserConfig, publicApiError,
 test('the route map covers every page with a distinct exact URL', () => {
   assert.deepEqual(viewPaths, {
     'main-dashboard': '/dashboard',
-    overview: '/', transactions: '/transactions', accounts: '/accounts', savings: '/savings',
+    overview: '/', transactions: '/transactions', splits: '/transactions/splits', 'split-detail': '/transactions/splits/:billId',
+    pending: '/pending-transactions', accounts: '/accounts', savings: '/savings',
     analytics: '/analytics', recurring: '/recurring', investments: '/investments',
     'ipo-portfolio': '/investments/ipo', 'ipo-demats': '/investments/ipo/demats', 'ipo-repayments': '/investments/ipo/repayments',
     'ipo-friend-balances': '/investments/ipo/friends',
@@ -30,6 +31,7 @@ test('the route map covers every page with a distinct exact URL', () => {
     assert.equal(matchRoutes(financePageRoutes, path)?.[0].route.id, id);
   }
   assert.equal(matchRoutes(financePageRoutes, '/investments/private-id'), null);
+  assert.equal(matchRoutes(financePageRoutes, '/transactions/splits/a0000000-0000-4000-8000-000000000001')?.[0].route.id, 'split-detail');
   assert.equal(matchRoutes(financePageRoutes, '/athlete-hub/activities/a0000000-0000-4000-8000-000000000001')?.[0].route.id, 'athlete-activity');
 });
 

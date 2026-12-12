@@ -23,6 +23,7 @@ export const viewPaths = {
   overview: '/',
   transactions: '/transactions',
   splits: '/transactions/splits',
+  'split-detail': '/transactions/splits/:billId',
   pending: '/pending-transactions',
   accounts: '/accounts',
   savings: '/savings',
@@ -47,6 +48,9 @@ export type View = keyof typeof viewPaths;
 
 export const financePageRoutes = Object.entries(viewPaths).map(([id, path]) => ({ id, path, element: null }));
 export const mobilePath = '/mobile';
+export const splitBillPath = (billId: string, mobile = false) => mobile
+  ? `${mobilePath}?view=splits&bill=${encodeURIComponent(billId)}`
+  : viewPaths['split-detail'].replace(':billId', encodeURIComponent(billId));
 export const athleteActivityPath = (activityId: string) => viewPaths['athlete-activity'].replace(':activityId', encodeURIComponent(activityId));
 
 export const athleteTabs = [
@@ -121,6 +125,7 @@ export const pageCopy: Record<View, { title: string; eyebrow: string }> = {
   overview: { title: 'Dashboard', eyebrow: todayLabel },
   transactions: { title: 'Transactions', eyebrow: 'Income, expenses and transfers' },
   splits: { title: 'Split bills', eyebrow: 'Shared expenses and repayments' },
+  'split-detail': { title: 'Split bill details', eyebrow: 'Shared expenses and repayments' },
   pending: { title: 'Pending transactions', eyebrow: 'Money to receive and pay' },
   accounts: { title: 'Accounts', eyebrow: 'Balances across your money' },
   savings: { title: 'Savings', eyebrow: 'Set-aside money' },

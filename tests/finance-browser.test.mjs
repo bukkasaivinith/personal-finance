@@ -417,6 +417,12 @@ test('split bills save, reload, reject failed writes, and record repayments on w
     if (name === 'delete_split_bill') bills = [];
     return json(null);
   });
+  await page.route((url) => url.origin === api && url.pathname === '/rest/v1/split_bills', async (route) => {
+    const url = new URL(route.request().url());
+    assert.equal(url.searchParams.get('user_id'), 'eq.' + fixtureId);
+    const bill = bills.find((item) => 'eq.' + item.id === url.searchParams.get('id'));
+    return route.fulfill({ json: bill ?? null, headers: { 'access-control-allow-origin': '*' } });
+  });
   await page.goto(origin + '/transactions');
   await signIn(page);
   await page.getByRole('button', { name: 'Add transaction', exact: true }).first().click();
@@ -435,10 +441,20 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   reject = false;
   await page.getByRole('button', { name: 'Create split bill', exact: true }).click();
   await page.waitForURL('**/transactions/splits');
-  await page.locator('.split-bill > summary').click();
+  await page.getByRole('link', { name: 'View Dinner together', exact: true }).click();
+  const detailUrl = origin + '/transactions/splits/' + bills[0].id;
+  await page.waitForURL(detailUrl);
   await page.locator('.split-bill-amount').getByText('₹750', { exact: true }).waitFor();
   await page.reload();
-  await page.locator('.split-bill > summary').click();
+  await page.locator('.split-bill-page').waitFor();
+  await page.getByRole('button', { name: 'Edit bill', exact: true }).click();
+  await page.getByLabel('Bill description', { exact: true }).waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-entry-desktop.png'), fullPage: true });
+  const panel = await page.locator('.split-editor').boundingBox();
+  const sections = await page.locator('.split-editor .split-form-section').all();
+  const left = await sections[0].boundingBox(), right = await sections[1].boundingBox();
+  assert.ok(panel.width > 900 && right.x > left.x + left.width && right.y < left.y);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Record repayment' }).first().click();
   const payment = page.locator('.split-payment-form');
   await payment.getByLabel('Amount (₹)', { exact: true }).fill('100');
@@ -446,11 +462,20 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await page.getByRole('option', { name: 'Bank', exact: true }).click();
   await payment.getByRole('button', { name: 'Record payment', exact: true }).click();
   await page.locator('.split-bill-amount').getByText('₹650', { exact: true }).waitFor();
-  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-bills-desktop.png'), fullPage: true });
-  await page.locator('.split-bill > summary').click();
   await page.locator('.split-payment-history > summary').click();
   await page.getByRole('button', { name: 'Remove payment', exact: true }).waitFor();
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-details-desktop.png'), fullPage: true });
+  await page.getByRole('link', { name: 'Back to bills', exact: true }).click();
+  await page.getByRole('link', { name: 'View Dinner together', exact: true }).waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-bills-desktop.png'), fullPage: true });
+  await page.goBack();
+  await page.locator('.split-bill-page').waitFor();
+  await page.goForward();
+  await page.getByRole('link', { name: 'View Dinner together', exact: true }).waitFor();
+  await page.goto(origin + '/transactions/splits/b0000000-0000-4000-8000-000000000001');
+  await page.getByRole('heading', { name: 'Split bill unavailable', exact: true }).waitFor();
+  await page.goto(detailUrl);
+  await page.locator('.split-bill-page').waitFor();
   await openFinancePage(page, 'Transactions');
   const ownExpense = page.getByRole('row').filter({ hasText: 'Dinner together' });
   await ownExpense.getByText('₹250', { exact: false }).waitFor();
@@ -458,7 +483,7 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await ownExpense.getByText('₹250', { exact: false }).waitFor();
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(origin + '/mobile?view=splits');
-  await page.locator('.split-bill > summary').waitFor();
+  await page.getByRole('link', { name: 'View Dinner together', exact: true }).waitFor();
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-bills-phone.png'), fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.getByRole('button', { name: 'Split a bill', exact: true }).click();
@@ -466,7 +491,12 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-entry-phone.png'), fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.locator('.split-bill > summary').click();
+  await page.getByRole('link', { name: 'View Dinner together', exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get('bill') === bills[0].id);
+  await page.reload();
+  await page.locator('.split-bill-page').waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-details-phone.png'), fullPage: true });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   page.on('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete bill', exact: true }).click();
   await page.getByRole('heading', { name: 'No split bills yet' }).waitFor();
@@ -484,7 +514,7 @@ test('split bills save, reload, reject failed writes, and record repayments on w
     await page.getByRole('option', { name: choice, exact: true }).click();
   }
   await page.getByRole('button', { name: 'Create split bill', exact: true }).click();
-  await page.locator('.split-bill > summary').waitFor();
+  await page.getByRole('link', { name: 'View Dinner together', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Back to entry' }).click();
   await page.getByRole('button', { name: 'Recent entries', exact: true }).click();
   await page.getByRole('button', { name: /Dinner together/ }).getByText('₹250', { exact: true }).waitFor();
@@ -517,8 +547,10 @@ test('Pending transactions combines sources and saves, settles and corrects manu
   let manual = null;
   let reject = true;
   const base = { original_amount: 200, outstanding: 200, recorded_on: '2026-12-01', due_on: null, payments: [] };
+  const splitId = 'b0000000-0000-4000-8000-000000000001';
+  const memberId = 'b0000000-0000-4000-8000-000000000002';
   const automatic = [
-    { ...base, id:'split:1',source_id:'split1',source:'split',direction:'receive',person:'Jo',description:'Dinner together' },
+    { ...base, id:'split:'+memberId,source_id:splitId,source:'split',direction:'receive',person:'Jo',description:'Dinner together' },
     { ...base, id:'ipo:1',source_id:'ipo1',source:'ipo',direction:'receive',person:'Pat',description:'Example IPO' },
     { ...base, id:'split:2',source_id:'split2',source:'split',direction:'pay',person:'Sam',description:'Trip tickets' },
   ];
@@ -549,11 +581,44 @@ test('Pending transactions combines sources and saves, settles and corrects manu
     if(name==='delete_pending_transaction') manual=null;
     return json(null);
   });
+  await page.route((url) => url.origin === api && url.pathname === '/rest/v1/split_bills', async (route) => {
+    const url = new URL(route.request().url());
+    assert.equal(url.searchParams.get('user_id'), 'eq.' + fixtureId);
+    assert.equal(url.searchParams.get('id'), 'eq.' + splitId);
+    return route.fulfill({ json: { id: splitId, name: 'Dinner together', bill_date: base.recorded_on,
+      payer: 'me', payer_name: null, total_amount: 400, my_share: 200, category_id: 'shared', account_id: 'bank',
+      my_transaction_id: 'linked', participants: [{ id: memberId, name: 'Jo', share: 200, note: '', category_id: null }], payments: [] },
+      headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.route((url) => url.origin === api && url.pathname === '/rest/v1/rpc/get_ipo_portfolio', (route) => route.fulfill({
+    json: { applications: [{ id: 'ipo1', company_id: 'company1', company: 'Example IPO', holder: 'Pat', demat: 'Demat',
+      application_date: '2026-12-01', allotment_date: '2026-12-02', listing_date: '2026-12-03', issue_price: 200, amount: 200,
+      lot_size: 1, lots: 1, not_allotted: true, friend_funds_outstanding: 200 }], demat_accounts: [] },
+    headers: { 'access-control-allow-origin': '*' },
+  }));
   await page.goto(origin+'/pending-transactions'); await signIn(page);
   await page.getByText('Dinner together',{exact:true}).waitFor();
   await page.getByText('Example IPO',{exact:true}).waitFor();
   await page.getByText('Trip tickets',{exact:true}).waitFor();
-  assert.equal(await page.getByRole('link',{name:'Manage split'}).count(),2);
+  await page.getByRole('button', { name: 'View details for Jo · Dinner together', exact: true }).click();
+  let details = page.getByRole('dialog', { name: 'Pending transaction details', exact: true });
+  await details.getByText('Full bill', { exact: true }).waitFor();
+  await details.getByText('₹400', { exact: true }).waitFor();
+  await details.getByRole('link', { name: 'Open split bill', exact: true }).click();
+  await page.waitForURL('**/transactions/splits/' + splitId);
+  await page.getByText('Who owes what', { exact: true }).waitFor();
+  await openFinancePage(page, 'Pending transactions');
+  await page.getByRole('button', { name: 'View details for Pat · Example IPO', exact: true }).click();
+  details = page.getByRole('dialog', { name: 'Pending transaction details', exact: true });
+  await details.getByText('Result recorded on', { exact: true }).waitFor();
+  await details.getByRole('link', { name: 'Open IPO details', exact: true }).click();
+  await page.waitForURL('**/investments/ipo?application=ipo1');
+  await page.getByRole('button', { name: 'Back to list', exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: 'Back to list', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Back to list', exact: true }).click();
+  assert.equal(new URL(page.url()).searchParams.has('application'), false);
+  await openFinancePage(page, 'Pending transactions');
   await page.getByRole('button',{name:'Add pending amount',exact:true}).click();
   let form=page.getByRole('dialog',{name:'Add pending amount',exact:true});
   await form.getByLabel('Person',{exact:true}).fill('Alex');
@@ -568,6 +633,11 @@ test('Pending transactions combines sources and saves, settles and corrects manu
   form=page.getByRole('dialog',{name:'Edit pending amount',exact:true});
   await form.getByLabel('Description',{exact:true}).fill('Weekend outing corrected');
   await form.getByRole('button',{name:'Save pending amount'}).click();
+  await page.getByRole('button', { name: 'View details for Alex · Weekend outing corrected', exact: true }).click();
+  details = page.getByRole('dialog', { name: 'Pending transaction details', exact: true });
+  await details.getByText('Original amount', { exact: true }).waitFor();
+  await details.getByText('No payments recorded yet.', { exact: true }).waitFor();
+  await details.getByRole('button', { name: 'Close', exact: true }).click();
   const row=page.locator('.pending-row').filter({hasText:'Alex'});
   await row.getByRole('button',{name:'Record payment',exact:true}).click();
   form=page.getByRole('dialog',{name:'Record money received',exact:true});
@@ -583,6 +653,11 @@ test('Pending transactions combines sources and saves, settles and corrects manu
   await page.setViewportSize({width:375,height:812});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({path:join(process.env.FINANCE_UI_PREVIEW_DIR,'pending-transactions-phone.png'),fullPage:true});
+  await row.getByRole('button', { name: 'View details for Alex · Weekend outing corrected', exact: true }).click();
+  details = page.getByRole('dialog', { name: 'Pending transaction details', exact: true });
+  await details.getByText('₹100', { exact: true }).first().waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'pending-details-phone.png'), fullPage: true });
+  await details.getByRole('button', { name: 'Close', exact: true }).click();
   await row.getByText('Payment history (1)',{exact:true}).click();
   page.on('dialog',dialog=>dialog.accept());
   await row.getByRole('button',{name:'Undo payment ₹100'}).click();

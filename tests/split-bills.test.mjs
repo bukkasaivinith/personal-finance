@@ -117,6 +117,8 @@ test('split bills keep bank cash, own expense, and repayments separate', async (
   await login(other);
   assert.deepEqual(await scalar('SELECT public.get_split_bills()'), []);
   assert.equal(Number(await scalar('SELECT count(*) FROM public.split_bills')), 0);
+  assert.equal(Number(await scalar('SELECT count(*) FROM public.split_participants')), 0);
+  assert.equal(Number(await scalar('SELECT count(*) FROM public.split_payments')), 0);
   await assert.rejects(db.query('SELECT public.delete_split_bill($1)', [first]), /unavailable/);
   await assert.rejects(db.query('INSERT INTO public.split_payments(bill_id,user_id,account_id,amount,paid_on) VALUES($1,auth.uid(),$2,1,$3)',
     [first, bank, '2026-12-03']), /permission denied/);

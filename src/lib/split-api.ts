@@ -81,6 +81,22 @@ export async function loadSplitBills(offset = 0, signal?: AbortSignal): Promise<
   return ((data ?? []) as SplitRow[]).map(mapBill);
 }
 
+export async function loadSplitBill(id: string, ownerId: string, signal?: AbortSignal): Promise<SplitBill | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  let request = supabase.from('split_bills').select(`id,name,bill_date,payer,payer_name,total_amount,my_share,category_id,account_id,my_transaction_id,
+    participants:split_participants(id,name,note,category_id,share),
+    payments:split_payments(id,participant_id,account_id,amount,paid_on,transaction_id)`)
+    .eq('id', id).eq('user_id', ownerId);
+  if (signal) request = request.abortSignal(signal);
+  const { data, error } = await request.maybeSingle();
+  if (error) fail(error, 'Could not load split details.');
+  if (!data) return null;
+  const bill = mapBill(data as SplitRow);
+  bill.participants.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  bill.payments.sort((a, b) => a.paidOn.localeCompare(b.paidOn) || a.id.localeCompare(b.id));
+  return bill;
+}
+
 export async function loadSplitBillsForTransactions(ids: string[], signal?: AbortSignal): Promise<SplitBill[]> {
   if (!ids.length) return [];
   let request = supabase.rpc('get_split_bills_for_transactions', { p_transaction_ids: ids });

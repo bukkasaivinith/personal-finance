@@ -72,7 +72,7 @@ export default function App() {
   const activeOwnerId = profile?.id ?? null;
   const scope = activeView === 'overview' ? 'dashboard' : activeView === 'accounts' ? 'ledger' : activeView === 'transactions' || activeView === 'analytics' || activeView === 'investments' || activeView === 'recurring' || activeView === 'setup' ? activeView : 'forms';
   const isAthletePage = activeView === 'athlete' || activeView === 'athlete-activity';
-  const isFinancePage = workspaceNavigation.some((item) => item.id === activeView);
+  const isFinancePage = activeView === 'split-detail' || workspaceNavigation.some((item) => item.id === activeView);
   const isHabitPage = habitNavigation.some((item) => item.id === activeView);
   const needsForms = !isHabitPage && !isAthletePage && activeView !== 'savings' && !isIpoDemats && !isIpoSummary && activeView !== 'main-dashboard';
   const { data: financeData, loadError, refresh, invalidate } = useFinanceData(needsForms ? activeOwnerId : null, scope);
@@ -87,7 +87,7 @@ export default function App() {
     : isHabitPage ? 'habits' : isIpoApplicationPage || isIpoDemats || isIpoSummary ? 'investments' : activeView === 'athlete-activity' ? 'athlete' : activeView;
   const currentPage = activeView === 'athlete'
     ? athleteTabPath(readAthleteTab(new URLSearchParams(search).get('tab')))
-    : activeView === 'athlete-activity' ? athleteActivitiesPath : viewPaths[activeView];
+    : activeView === 'athlete-activity' ? athleteActivitiesPath : activeView === 'split-detail' ? viewPaths.splits : viewPaths[activeView];
   const defaultExpandedSection = sidebarNavigation.find((item) => item.id === primaryView)?.submenu ? primaryView : null;
   const [expandedSections, setExpandedSections] = useState(() => new Set<View>(defaultExpandedSection ? [defaultExpandedSection] : []));
   const [toast, setToast] = useState('');
@@ -337,7 +337,8 @@ export default function App() {
           />
         );
       case 'splits':
-        return <SplitPage accounts={accounts} categories={categories} standardTypes={standardTypes} onChanged={() => refresh()} />;
+      case 'split-detail':
+        return <SplitPage key={currentRoute.params.billId ?? 'list'} billId={currentRoute.params.billId} accounts={accounts} categories={categories} standardTypes={standardTypes} onChanged={() => refresh()} />;
       case 'pending':
         return <PendingTransactions accounts={accounts} categories={categories} standardTypes={standardTypes} onChanged={() => refresh()} />;
       case 'accounts':
@@ -514,7 +515,7 @@ export default function App() {
             <div className="eyebrow">{pageCopy[activeView].eyebrow}</div>
             <h1>{pageCopy[activeView].title}</h1>
           </div>
-          {activeView !== 'transactions' && activeView !== 'splits' && activeView !== 'pending' && activeView !== 'main-dashboard' && !isHabitPage && !isAthletePage && !isIpoSummary && activeView !== 'savings' ? (
+          {activeView !== 'transactions' && activeView !== 'splits' && activeView !== 'split-detail' && activeView !== 'pending' && activeView !== 'main-dashboard' && !isHabitPage && !isAthletePage && !isIpoSummary && activeView !== 'savings' ? (
             <div className="top-actions">
               <button className={`primary-button header-action${isIpoApplicationPage ? ' ipo-header-action' : ''}`} type="button"
                 aria-label={activeView === 'settings' ? 'Add transaction' : undefined}

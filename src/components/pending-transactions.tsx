@@ -8,10 +8,58 @@ import { ModalShell, Metric } from '@/components/ui';
 import { categoriesFor, formatDate, formatMoney, isUsable, parseAmount, todayKey,
   type Account, type CategoryOption, type StandardTransactionType } from '@/lib/finance';
 import { useFinanceReport } from '@/lib/finance-reports';
+import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
+import { loadSplitBill } from '@/lib/split-api';
 import { deletePendingTransaction, loadPendingTransactions, recordPendingPayment, savePendingTransaction, undoPendingPayment,
   type PendingDirection, type PendingItem } from '@/lib/pending-api';
-import { viewPaths } from '@/lib/navigation';
+import { splitBillPath, viewPaths } from '@/lib/navigation';
 import './pending-transactions.css';
+
+function PendingDetails({ item, accounts, onClose, onPayment }: {
+  item: PendingItem; accounts: Account[]; onClose: () => void; onPayment: () => void;
+}) {
+  const ownerId = useCurrentFinanceProfile()?.id;
+  const request = useCallback((signal: AbortSignal) => loadSplitBill(item.source_id, ownerId ?? '', signal), [item.source_id, ownerId]);
+  const split = useFinanceReport(item.source === 'split' && ownerId ? request : null);
+  const bill = split.data;
+  const participantId = item.id.slice('split:'.length);
+  const payments = item.source === 'split' ? (bill?.payments ?? [])
+    .filter((payment) => bill?.payer === 'friend' || payment.participantId === participantId)
+    .map((payment) => ({ id: payment.id, amount: payment.amount, paid_on: payment.paidOn,
+      account: accounts.find((account) => account.id === payment.accountId)?.name }))
+    : item.payments.map((payment) => ({ ...payment, account: undefined }));
+  const received = Math.round((item.original_amount - item.outstanding) * 100) / 100;
+  const context = item.source === 'split'
+    ? item.direction === 'receive' ? `${item.person} owes you their share of “${item.description}”, which you paid.`
+      : `You owe ${item.person} your share of “${item.description}”.`
+    : item.source === 'ipo' ? `Money due from ${item.person} after the result of “${item.description}” was recorded.`
+      : item.direction === 'receive' ? `${item.person} owes you money for “${item.description}”.` : `You owe ${item.person} money for “${item.description}”.`;
+  return <ModalShell eyebrow={item.source === 'split' ? 'Split bill' : item.source === 'ipo' ? 'IPO repayment' : 'Manual pending amount'}
+    title="Pending transaction details" labelId="pending-details-title" onClose={onClose} className="pending-details">
+    <div className="pending-details-heading"><h3>{item.person}</h3><p>{item.description}</p></div>
+    <p className="pending-context">{context}</p>
+    <dl className="pending-facts">
+      <div><dt>{item.source === 'ipo' ? 'Result recorded on' : item.source === 'split' ? 'Bill date' : 'Recorded on'}</dt><dd>{item.recorded_on ? formatDate(item.recorded_on) : 'Date unavailable'}</dd></div>
+      {item.due_on ? <div><dt>Due date</dt><dd>{formatDate(item.due_on)}</dd></div> : null}
+      <div><dt>Original amount</dt><dd>{formatMoney(item.original_amount)}</dd></div>
+      <div><dt>{item.direction === 'receive' ? 'Received' : 'Paid'}</dt><dd>{formatMoney(received)}</dd></div>
+      <div className="pending-facts-total"><dt>{item.outstanding === 0 ? 'Settled' : item.direction === 'receive' ? 'Still to receive' : 'Still to pay'}</dt><dd>{formatMoney(item.outstanding)}</dd></div>
+      {bill ? <><div><dt>Full bill</dt><dd>{formatMoney(bill.total)}</dd></div>
+        <div><dt>{bill.payer === 'me' ? 'Paid from' : 'Paid by'}</dt><dd>{bill.payer === 'me' ? accounts.find((account) => account.id === bill.accountId)?.name ?? 'Account' : bill.payerName}</dd></div></> : null}
+    </dl>
+    {split.loading ? <p className="card-note" role="status">Loading related split details…</p> : null}
+    {split.error ? <p className="form-error" role="alert">{split.error}</p> : null}
+    <section className="pending-details-history"><h3>Payment history</h3>
+      {payments.length ? payments.map((payment) => <div key={payment.id}><span>{formatDate(payment.paid_on)}{payment.account ? ` · ${payment.account}` : ''}</span><strong>{formatMoney(payment.amount)}</strong></div>)
+        : <p className="card-note">{item.source === 'ipo' ? 'Repayment is awaiting confirmation in the IPO page.' : 'No payments recorded yet.'}</p>}
+    </section>
+    <div className="modal-actions">
+      {item.source === 'manual' ? item.outstanding > 0 ? <button type="button" className="primary-button" onClick={onPayment}>Record payment</button> : null
+        : <Link className="primary-button" to={item.source === 'split' ? splitBillPath(item.source_id) : `${viewPaths['ipo-portfolio']}?application=${encodeURIComponent(item.source_id)}`}>
+          Open {item.source === 'split' ? 'split bill' : 'IPO details'} <ChevronRight size={15} /></Link>}
+    </div>
+  </ModalShell>;
+}
 
 function PendingForm({ item, onSaved, onClose }: { item?: PendingItem; onSaved: () => Promise<void>; onClose: () => void }) {
   const [direction, setDirection] = useState<PendingDirection>(item?.direction ?? 'receive');
@@ -102,6 +150,7 @@ export function PendingTransactions({ accounts, categories, standardTypes, onCha
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<PendingItem | 'new' | null>(null);
   const [paying, setPaying] = useState<PendingItem | null>(null);
+  const [selected, setSelected] = useState<PendingItem | null>(null);
   const [error, setError] = useState('');
   useEffect(() => { const timer = window.setTimeout(() => { setTerm(search.trim()); setPage(0); }, 200); return () => window.clearTimeout(timer); }, [search]);
   const request = useCallback((signal: AbortSignal) => loadPendingTransactions(direction, term, page * 50, includeSettled, signal), [direction, term, page, includeSettled]);
@@ -137,11 +186,13 @@ export function PendingTransactions({ accounts, categories, standardTypes, onCha
       {loading ? <p className="card-note" role="status">Loading pending transactions…</p> : null}
       {data?.rows.length === 0 ? <div className="pending-empty"><Clock3 size={25} /><h3>Nothing pending here</h3><p>New outstanding amounts will appear in this view.</p></div> : null}
       <div className="pending-rows">{data?.rows.map((item) => <article className="pending-row" key={item.id}>
+        <button className="pending-row-open" type="button" aria-label={`View details for ${item.person} · ${item.description}`} onClick={() => setSelected(item)}>
         <span className={`pending-direction ${item.direction}`} aria-label={item.direction === 'receive' ? 'Money to receive' : 'Money to pay'}>{item.direction === 'receive' ? <ArrowDownLeft size={19} /> : <ArrowUpRight size={19} />}</span>
-        <div className="pending-person"><strong>{item.person}</strong><p>{item.description}</p><small><span>{item.source === 'split' ? 'Split bill' : item.source === 'ipo' ? 'IPO' : 'Manual'}</span>
-          {item.recorded_on ? `Since ${formatDate(item.recorded_on)}` : 'Date unavailable'}{item.due_on ? ` · Due ${formatDate(item.due_on)}` : ''}</small></div>
-        <div className="pending-amount"><strong>{formatMoney(item.outstanding)}</strong><small>{item.outstanding === 0 ? 'Settled' : item.direction === 'receive' ? 'To receive' : 'To pay'}</small></div>
-        <div className="pending-row-actions">{item.source !== 'manual' ? <Link className="secondary-button" to={item.source === 'split' ? viewPaths.splits : viewPaths['ipo-portfolio']}>Manage {item.source === 'split' ? 'split' : 'IPO'} <ChevronRight size={14} /></Link>
+        <span className="pending-person"><strong>{item.person}</strong><span className="pending-description">{item.description}</span><small><span>{item.source === 'split' ? 'Split bill' : item.source === 'ipo' ? 'IPO' : 'Manual'}</span>
+          {item.recorded_on ? `Since ${formatDate(item.recorded_on)}` : 'Date unavailable'}{item.due_on ? ` · Due ${formatDate(item.due_on)}` : ''}</small></span>
+        <span className="pending-amount"><strong>{formatMoney(item.outstanding)}</strong><small>{item.outstanding === 0 ? 'Settled' : item.direction === 'receive' ? 'To receive' : 'To pay'}</small></span>
+        </button>
+        <div className="pending-row-actions">{item.source !== 'manual' ? <button className="secondary-button" type="button" onClick={() => setSelected(item)}>View details <ChevronRight size={14} /></button>
           : <>{item.outstanding > 0 ? <button className="secondary-button" type="button" onClick={() => setPaying(item)}>Record payment</button> : null}
             <button className="ghost-button" type="button" aria-label={`Edit pending amount for ${item.person}`} disabled={item.payments.length > 0} title={item.payments.length ? 'Undo payments before editing' : undefined} onClick={() => setEditing(item)}><Pencil size={15} /></button>
             <button className="ghost-button danger" type="button" aria-label={`Delete pending amount for ${item.person}`} disabled={item.payments.length > 0} title={item.payments.length ? 'Undo payments before deleting' : undefined} onClick={() => void remove(item)}><Trash2 size={15} /></button></>}</div>
@@ -155,5 +206,6 @@ export function PendingTransactions({ accounts, categories, standardTypes, onCha
     </section>
     {editing ? <PendingForm item={editing === 'new' ? undefined : editing} onSaved={changed} onClose={() => setEditing(null)} /> : null}
     {paying ? <PendingPayment item={paying} accounts={accounts} categories={categories} standardTypes={standardTypes} onSaved={changed} onClose={() => setPaying(null)} /> : null}
+    {selected ? <PendingDetails item={selected} accounts={accounts} onClose={() => setSelected(null)} onPayment={() => { setPaying(selected); setSelected(null); }} /> : null}
   </div>;
 }

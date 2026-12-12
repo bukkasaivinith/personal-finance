@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Building2, ChevronRight, FileText, HandCoins, Hourglass, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { AddIpoForm } from '@/components/add-ipo-form';
 import { DatePicker } from '@/components/date-picker';
 import { IpoDematAccounts } from '@/components/ipo-demat-accounts';
@@ -229,6 +229,7 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
   const [deleting, setDeleting] = useState('');
   const deletionPending = useRef(false);
   const [details, setDetails] = useState<{ id: string; label: string }>();
+  const [pageParams, setPageParams] = useSearchParams();
   const [period, setPeriod] = useState<IpoPortfolioPeriod>('all');
   const [custom, setCustom] = useState(defaultIpoCustomRange);
   const [companySearch, setCompanySearch] = useState('');
@@ -306,12 +307,19 @@ export function IpoPortfolio({ accounts, ownerName, sessionId, navigation, secti
   const pendingAmounts = summarizePendingIpoAmounts(applications);
   const companyQuery = companySearch.trim().toLocaleLowerCase();
   const visibleCompanies = [...companies.entries()].filter(([name]) => name.includes(companyQuery));
-  const activeDetails = section === 'portfolio' ? details : undefined;
+  const linkedApplication = applications.find((application) => application.id === pageParams.get('application'));
+  const linkedCompany = linkedApplication ? [...companies.entries()].find(([, company]) => company.applications.some((application) => application.id === linkedApplication.id)) : undefined;
+  const activeDetails = section === 'portfolio' ? details ?? (linkedCompany ? { id: linkedCompany[0], label: linkedCompany[1].label } : undefined) : undefined;
   const selectedApplications = activeDetails ? companies.get(activeDetails.id)?.applications ?? [] : [];
 
   function clearDetails() {
     setActionError('');
     setDetails(undefined);
+    if (pageParams.has('application')) {
+      const next = new URLSearchParams(pageParams);
+      next.delete('application');
+      setPageParams(next, { replace: true });
+    }
   }
 
   function changePeriod(next: IpoPortfolioPeriod) {

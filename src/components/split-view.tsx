@@ -1,14 +1,15 @@
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowDownLeft, Check, ChevronRight, Equal, Pencil, Plus, ReceiptText, Trash2 } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeft, Check, ChevronRight, Equal, Pencil, Plus, ReceiptText, Trash2 } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
 import { Select } from '@/components/select';
 import { RupeeInput } from '@/components/rupee-input';
 import { useFinanceReport } from '@/lib/finance-reports';
-import { Link } from 'react-router';
-import { viewPaths } from '@/lib/navigation';
+import { Link, useNavigate } from 'react-router';
+import { mobilePath, splitBillPath, viewPaths } from '@/lib/navigation';
+import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
 import { categoriesFor, formatDate, formatMoney, isUsable, parseAmount, todayKey,
   type Account, type CategoryOption, type StandardTransactionType } from '@/lib/finance';
-import { createSplitBill, deleteSplitBill, deleteSplitPayment, loadSplitBills,
+import { createSplitBill, deleteSplitBill, deleteSplitPayment, loadSplitBill, loadSplitBills,
   loadSplitBillsForTransactions, recordSplitPayment, splitOutstanding, updateSplitBill,
   type SplitBill, type SplitDraft } from '@/lib/split-api';
 import './split-view.css';
@@ -104,6 +105,7 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
   }
 
   return <form className="split-form" onSubmit={(event) => void submit(event)}><fieldset disabled={saving} className="split-form-fields">
+    <div className="split-basics">
     <div className="split-amount-panel">
       <label>Total bill (₹)<RupeeInput value={total} onValueChange={(value) => {
         setTotal(value);
@@ -134,7 +136,8 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
       </label>
     </div>
     </section>
-    <section className="split-form-section">
+    </div>
+    <section className="split-form-section split-share-section">
     <div className="split-shares-heading">
       <div className="split-section-title"><h3>Shares</h3></div>
       <div className="split-share-controls">
@@ -210,16 +213,24 @@ function PaymentForm({ bill, participantId, accounts, onSaved, onCancel }: {
   </fieldset></form>;
 }
 
-export function SplitPage({ accounts, categories, standardTypes, onChanged, startNew = false }: {
+export function SplitPage({ accounts, categories, standardTypes, onChanged, startNew = false, billId, mobile = false }: {
   accounts: Account[]; categories: CategoryOption[]; standardTypes: StandardTransactionType[];
-  onChanged?: () => void | Promise<void>; startNew?: boolean;
+  onChanged?: () => void | Promise<void>; startNew?: boolean; billId?: string; mobile?: boolean;
 }) {
+  const ownerId = useCurrentFinanceProfile()?.id;
+  const navigate = useNavigate();
+  const listPath = mobile ? `${mobilePath}?view=splits` : viewPaths.splits;
   const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<SplitBill | 'new' | null>(startNew ? 'new' : null);
   const [paying, setPaying] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const request = useCallback((signal: AbortSignal) => loadSplitBills(page * 50, signal), [page]);
+  const request = useCallback(async (signal: AbortSignal) => {
+    if (!billId) return loadSplitBills(page * 50, signal);
+    if (!ownerId) return [];
+    const bill = await loadSplitBill(billId, ownerId, signal);
+    return bill ? [bill] : [];
+  }, [billId, ownerId, page]);
   const { data: bills, error: loadError, loading } = useFinanceReport(request, revision);
   const accountNames = useMemo(() => new Map(accounts.map((account) => [account.id, account.name])), [accounts]);
 
@@ -233,7 +244,11 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
   async function removeBill(bill: SplitBill) {
     if (!window.confirm(`Delete “${bill.name}” and all its split payments? Account balances will be recalculated.`)) return;
     setError('');
-    try { await deleteSplitBill(bill.id); await changed(); }
+    try {
+      await deleteSplitBill(bill.id);
+      await changed();
+      if (billId) navigate(listPath, { replace: true });
+    }
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not delete the bill.'); }
   }
 
@@ -253,27 +268,30 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
   </section>;
 
   return <section className="split-page">
-    <div className="split-page-heading"><div><h2>Your bills</h2>
+    {billId ? <Link className="text-button split-back" to={listPath}><ArrowLeft size={16} /> Back to bills</Link> : <div className="split-page-heading"><div><h2>Your bills</h2>
       <p>Your share and outstanding payments.</p></div>
       <button className="primary-button" type="button" onClick={() => setEditing('new')}><Plus size={17} /> Split a bill</button>
-    </div>
+    </div>}
     {error || loadError ? <p className="form-error" role="alert">{error || loadError}</p> : null}
     {loading ? <p className="card-note" role="status">Loading split bills…</p> : null}
-    {bills?.length === 0 ? <div className="surface-card split-empty"><ReceiptText size={23} /><h3>No split bills yet</h3><p>Add a bill to track shares and repayments.</p></div> : null}
-    <div className="split-bill-list">{bills?.map((bill) => {
+    {bills?.length === 0 ? <div className="surface-card split-empty"><ReceiptText size={23} /><h3>{billId ? 'Split bill unavailable' : 'No split bills yet'}</h3><p>{billId ? 'This bill may have been deleted or is unavailable to your account.' : 'Add a bill to track shares and repayments.'}</p></div> : null}
+    <div className={billId ? 'split-detail-container' : 'split-bill-list'}>{bills?.map((bill) => {
       const outstanding = bill.payer === 'me'
         ? bill.participants.reduce((sum, part) => sum + Math.round(splitOutstanding(bill, part.id) * 100), 0) / 100
         : splitOutstanding(bill);
       const hasPayments = bill.payments.length > 0;
-      return <details className={`split-bill${outstanding === 0 ? ' is-settled' : ''}`} key={bill.id}>
-        <summary>
+      const overview = <>
           <span className="split-bill-name"><strong>{bill.name}</strong><small>{formatDate(bill.billDate)} <i /> {bill.participants.length + 1} people</small>
             <span className={`split-status${outstanding === 0 ? ' settled' : ''}`}>{outstanding === 0 ? 'Settled' : bill.payer === 'me' ? 'You paid' : `${bill.payerName} paid`}</span></span>
           <span className="split-bill-summary-amounts"><span><small>Full bill</small><strong>{formatMoney(bill.total)}</strong></span>
             <span><small>My share</small><strong>{formatMoney(bill.myShare)}</strong></span>
             <span className="split-bill-amount"><small>{bill.payer === 'me' ? 'To receive' : 'To pay'}</small><strong>{formatMoney(outstanding)}</strong></span></span>
-          <ChevronRight size={16} className="split-chevron" />
-        </summary>
+        </>;
+      if (!billId) return <Link className="split-bill-link" to={splitBillPath(bill.id, mobile)} key={bill.id} aria-label={`View ${bill.name}`}>
+        {overview}<ChevronRight size={16} className="split-chevron" />
+      </Link>;
+      return <article className="surface-card split-bill-page" key={bill.id}>
+        <header className="split-bill-overview">{overview}</header>
         <div className="split-bill-detail"><div className="split-bill-stats">
           <span>{bill.payer === 'me' ? 'Paid from' : 'Paid by'} <strong>{bill.payer === 'me' ? accountNames.get(bill.accountId ?? '') ?? 'Account' : bill.payerName}</strong></span></div>
           <div className="split-detail-heading"><h3>{bill.payer === 'me' ? 'Who owes what' : 'Shares & payments'}</h3><span>{bill.participants.length + 1} people</span></div>
@@ -301,9 +319,9 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
           <div className="split-bill-actions"><button className="text-button" type="button" disabled={hasPayments} title={hasPayments ? 'Remove payments before editing' : undefined} onClick={() => setEditing(bill)}><Pencil size={15} /> Edit bill</button>
             <button className="text-button danger" type="button" onClick={() => void removeBill(bill)}><Trash2 size={15} /> Delete bill</button></div>
         </div>
-      </details>;
+      </article>;
     })}</div>
-    {page > 0 || bills?.length === 50 ? <div className="table-pagination"><button className="secondary-button" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
+    {!billId && (page > 0 || bills?.length === 50) ? <div className="table-pagination"><button className="secondary-button" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
       <button className="secondary-button" type="button" disabled={(bills?.length ?? 0) < 50} onClick={() => setPage(page + 1)}>Next</button></div> : null}
   </section>;
 }
@@ -321,6 +339,6 @@ export function SplitTransactionDetails({ transactionId }: { transactionId: stri
     <span>Full bill: <strong>{formatMoney(bill.total)}</strong></span>
     <span>My expense: <strong>{formatMoney(bill.myShare)}</strong></span>
     <span>{bill.payer === 'me' ? 'Still to receive' : 'Still to pay'}: <strong>{formatMoney(remaining)}</strong></span>
-    <Link to={viewPaths.splits}>Manage split bill</Link>
+    <Link to={splitBillPath(bill.id)}>Manage split bill</Link>
   </div>;
 }
