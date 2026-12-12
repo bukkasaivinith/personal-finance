@@ -114,16 +114,72 @@ test('split bills keep bank cash, own expense, and repayments separate', async (
   assert.ok(page.rows.some((row) => row.split_bill_id === first));
   assert.ok(page.rows.some((row) => row.split_bill_id === second));
 
+  const waive = (id, bill, participant, amount, date = '2026-12-04', time = '18:23:00', categoryId = category) => scalar(
+    'SELECT public.record_split_waiver($1,$2,$3,$4,$5,$6,$7)', [id, bill, participant, amount, date, time, categoryId]);
+  const partialWaiver = randomUUID();
+  assert.equal(await waive(partialWaiver, first, alexCorrected.id, 125), partialWaiver);
+  const waivedRow = (await db.query('SELECT * FROM public.split_payments WHERE id=$1', [partialWaiver])).rows[0];
+  assert.equal(waivedRow.settlement_kind, 'waiver');
+  const waivedExpense = (await db.query('SELECT * FROM public.transactions WHERE id=$1', [waivedRow.transaction_id])).rows[0];
+  assert.equal(Number(waivedExpense.amount), 125);
+  assert.equal(waivedExpense.transaction_kind, 'expense');
+  assert.equal(new Date(waivedExpense.transaction_date).toISOString().slice(0, 10), '2026-12-04');
+  assert.equal(waivedExpense.transaction_time, '18:23:00');
+  assert.equal(waivedExpense.account_id, bank);
+  assert.equal(await expense(), 475);
+  assert.equal(await balance(), 900, 'waiving a receivable must not debit the bank a second time');
+  assert.equal(await balance(wallet), 250, 'waivers are not incoming repayments');
+  assert.equal(await balance(bank, '2026-12-03'), 900);
+  assert.equal(await balance(bank, '2026-12-04'), 900);
+  const waiverReport = await scalar("SELECT public.get_finance_rows('{\"from\":\"2026-12-04\",\"to\":\"2026-12-04\"}'::jsonb,false,false,0,25,true)");
+  assert.equal(waiverReport.expense, 125);
+  assert.ok(waiverReport.rows.some((row) => row.split_bill_id === first && row.id === waivedExpense.id));
+  assert.equal(await waive(partialWaiver, first, alexCorrected.id, 125), partialWaiver, 'waiver retries are idempotent');
+  assert.equal(await expense(), 475);
+  await assert.rejects(waive(partialWaiver, first, alexCorrected.id, 125, '2026-12-04', '18:24:00'), /different details/);
+  await assert.rejects(waive(randomUUID(), first, alexCorrected.id, 126), /exceeds/);
+  await assert.rejects(waive(randomUUID(), first, alexCorrected.id, 1, '2026-11-30'), /valid waiver/);
+  await assert.rejects(waive(randomUUID(), first, alexCorrected.id, 1, '2026-12-04', '18:23:00', randomUUID()), /active expense category/);
+  await assert.rejects(db.query('SELECT public.record_split_payment($1,$2,$3,$4,$5,$6)',
+    [partialWaiver, first, alexCorrected.id, bank, 125, '2026-12-04']), /different details/);
+  await assert.rejects(db.query('SELECT public.record_split_payment($1,$2,$3,$4,$5,$6)',
+    [randomUUID(), first, alexCorrected.id, bank, 126, '2026-12-04']), /exceeds/);
+  await assert.rejects(db.query('UPDATE public.transactions SET amount=1 WHERE id=$1', [waivedExpense.id]), /Manage it on the Split page/);
+
+  let pending = await scalar("SELECT public.get_pending_transactions('all','',0,false)");
+  assert.equal(Number(pending.rows.find((row) => row.id === 'split:' + alexCorrected.id).outstanding), 125);
+  const sam = corrected[0].participants.find((person) => person.name === 'Sam');
+  const fullWaiver = randomUUID();
+  await waive(fullWaiver, first, sam.id, 350);
+  assert.equal(await expense(), 825);
+  assert.equal(await balance(), 900);
+  const payableWaiver = randomUUID();
+  await waive(payableWaiver, second, null, 200, '2026-12-04', '19:00:00', null);
+  assert.equal(await expense(), 825, 'a friend waiving the user\'s debt does not create an expense');
+  assert.equal(await balance(), 900);
+  const clearedDebt = (await db.query('SELECT * FROM public.split_payments WHERE id=$1', [payableWaiver])).rows[0];
+  assert.equal(clearedDebt.transaction_id, null);
+  assert.equal(clearedDebt.account_id, null);
+  pending = await scalar("SELECT public.get_pending_transactions('all','',0,false)");
+  assert.ok(!pending.rows.some((row) => row.id === 'split:' + sam.id || row.source_id === second));
+
   await login(other);
   assert.deepEqual(await scalar('SELECT public.get_split_bills()'), []);
   assert.equal(Number(await scalar('SELECT count(*) FROM public.split_bills')), 0);
   assert.equal(Number(await scalar('SELECT count(*) FROM public.split_participants')), 0);
   assert.equal(Number(await scalar('SELECT count(*) FROM public.split_payments')), 0);
+  await assert.rejects(waive(randomUUID(), first, alexCorrected.id, 1), /unavailable/);
+  await assert.rejects(db.query('SELECT public.delete_split_payment($1)', [partialWaiver]), /unavailable/);
   await assert.rejects(db.query('SELECT public.delete_split_bill($1)', [first]), /unavailable/);
   await assert.rejects(db.query('INSERT INTO public.split_payments(bill_id,user_id,account_id,amount,paid_on) VALUES($1,auth.uid(),$2,1,$3)',
     [first, bank, '2026-12-03']), /permission denied/);
 
   await login(owner);
+  for (const id of [partialWaiver, fullWaiver, payableWaiver]) await db.query('SELECT public.delete_split_payment($1)', [id]);
+  assert.equal(await expense(), 350, 'undoing waivers removes their expense records');
+  assert.equal(await balance(), 900);
+  pending = await scalar("SELECT public.get_pending_transactions('all','',0,false)");
+  assert.equal(Number(pending.rows.find((row) => row.source_id === second).outstanding), 200);
   await db.query('SELECT public.delete_split_payment($1)', [repayment]);
   assert.equal(await balance(wallet), 100);
   await db.query('SELECT public.delete_split_bill($1)', [second]);
@@ -131,5 +187,14 @@ test('split bills keep bank cash, own expense, and repayments separate', async (
   assert.equal(await balance(), 1000);
   await db.query('SELECT public.delete_split_bill($1)', [first]);
   assert.equal(await expense(), 0);
+  assert.equal(await balance(), 2000);
+  const third = randomUUID();
+  await create(third, 'me', bank, [{ name: 'Alex', share: 100 }], 125, 25);
+  const thirdRow = (await scalar('SELECT public.get_split_bills()'))[0];
+  await waive(randomUUID(), third, thirdRow.participants[0].id, 100);
+  assert.equal(await expense(), 125);
+  assert.equal(await balance(), 1875);
+  await db.query('SELECT public.delete_split_bill($1)', [third]);
+  assert.equal(await expense(), 0, 'deleting a bill also removes waiver expenses atomically');
   assert.equal(await balance(), 2000);
 });

@@ -12,9 +12,11 @@ export type SplitPerson = {
 export type SplitPayment = {
   id: string;
   participantId: string | null;
-  accountId: string;
+  accountId: string | null;
   amount: number;
   paidOn: string;
+  paidTime: string | null;
+  kind: 'payment' | 'waiver';
   transactionId: string | null;
 };
 
@@ -50,8 +52,9 @@ type SplitRow = {
   total_amount: number | string; my_share: number | string; category_id: string;
   account_id: string | null; my_transaction_id: string | null;
   participants: { id: string; name: string; note: string; category_id: string | null; share: number | string }[];
-  payments: { id: string; participant_id: string | null; account_id: string;
-    amount: number | string; paid_on: string; transaction_id: string | null }[];
+  payments: { id: string; participant_id: string | null; account_id: string | null;
+    amount: number | string; paid_on: string; paid_time?: string | null;
+    settlement_kind?: SplitPayment['kind']; transaction_id: string | null }[];
 };
 
 function mapBill(row: SplitRow): SplitBill {
@@ -65,6 +68,7 @@ function mapBill(row: SplitRow): SplitBill {
     payments: row.payments.map((payment) => ({
       id: payment.id, participantId: payment.participant_id, accountId: payment.account_id,
       amount: Number(payment.amount), paidOn: payment.paid_on, transactionId: payment.transaction_id,
+      paidTime: payment.paid_time ?? null, kind: payment.settlement_kind ?? 'payment',
     })),
   };
 }
@@ -75,7 +79,7 @@ function fail(error: { code?: string; message: string }, fallback: string): neve
 
 const splitBillColumns = `id,name,bill_date,payer,payer_name,total_amount,my_share,category_id,account_id,my_transaction_id,
   participants:split_participants(id,name,note,category_id,share),
-  payments:split_payments(id,participant_id,account_id,amount,paid_on,transaction_id)`;
+  payments:split_payments(*)`;
 
 export async function loadSplitBills(ownerId: string, filters: { from: string; to: string; search: string },
   offset = 0, signal?: AbortSignal): Promise<SplitBill[]> {
@@ -154,6 +158,17 @@ export async function deleteSplitPayment(id: string): Promise<void> {
   if (error) fail(error, 'Could not remove the payment.');
 }
 
+export async function recordSplitWaiver(input: {
+  billId: string; participantId: string | null; amount: number; date: string; time: string; categoryId: string | null;
+}, id = crypto.randomUUID()): Promise<string> {
+  const { data, error } = await supabase.rpc('record_split_waiver', {
+    p_id: id, p_bill_id: input.billId, p_participant_id: input.participantId, p_amount: input.amount,
+    p_waived_on: input.date, p_waived_time: input.time, p_category_id: input.categoryId,
+  });
+  if (error) fail(error, 'Could not waive this amount.');
+  return String(data);
+}
+
 export async function deleteSplitBill(id: string): Promise<void> {
   const { error } = await supabase.rpc('delete_split_bill', { p_bill_id: id });
   if (error) fail(error, 'Could not remove the split bill.');
@@ -166,4 +181,10 @@ export function splitOutstanding(bill: SplitBill, participantId?: string): numbe
   const paid = bill.payments.filter((payment) => bill.payer === 'friend' || payment.participantId === participantId)
     .reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
   return Math.max(0, (Math.round(target * 100) - paid) / 100);
+}
+
+export function splitWaived(bill: SplitBill, participantId?: string): number {
+  return bill.payments.filter((payment) => payment.kind === 'waiver'
+    && (bill.payer === 'friend' || payment.participantId === participantId))
+    .reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0) / 100;
 }

@@ -5,7 +5,7 @@ import { DatePicker } from '@/components/date-picker';
 import { Select } from '@/components/select';
 import { RupeeInput } from '@/components/rupee-input';
 import { ModalShell, Metric } from '@/components/ui';
-import { categoriesFor, formatDate, formatMoney, isUsable, parseAmount, todayKey,
+import { categoriesFor, formatDate, formatMoney, formatTime, isUsable, parseAmount, todayKey,
   type Account, type CategoryOption, type StandardTransactionType } from '@/lib/finance';
 import { useFinanceReport } from '@/lib/finance-reports';
 import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
@@ -25,10 +25,11 @@ function PendingDetails({ item, accounts, onClose, onPayment }: {
   const participantId = item.id.slice('split:'.length);
   const payments = item.source === 'split' ? (bill?.payments ?? [])
     .filter((payment) => bill?.payer === 'friend' || payment.participantId === participantId)
-    .map((payment) => ({ id: payment.id, amount: payment.amount, paid_on: payment.paidOn,
+    .map((payment) => ({ id: payment.id, amount: payment.amount, paid_on: payment.paidOn, time: payment.paidTime, waived: payment.kind === 'waiver',
       account: accounts.find((account) => account.id === payment.accountId)?.name }))
-    : item.payments.map((payment) => ({ ...payment, account: undefined }));
-  const received = Math.round((item.original_amount - item.outstanding) * 100) / 100;
+    : item.payments.map((payment) => ({ ...payment, account: undefined, time: null, waived: false }));
+  const waived = payments.filter((payment) => payment.waived).reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0) / 100;
+  const received = Math.round((item.original_amount - item.outstanding - waived) * 100) / 100;
   const context = item.source === 'split'
     ? item.direction === 'receive' ? `${item.person} owes you their share of “${item.description}”, which you paid.`
       : `You owe ${item.person} your share of “${item.description}”.`
@@ -42,15 +43,16 @@ function PendingDetails({ item, accounts, onClose, onPayment }: {
       <div><dt>{item.source === 'ipo' ? 'Result recorded on' : item.source === 'split' ? 'Bill date' : 'Recorded on'}</dt><dd>{item.recorded_on ? formatDate(item.recorded_on) : 'Date unavailable'}</dd></div>
       {item.due_on ? <div><dt>Due date</dt><dd>{formatDate(item.due_on)}</dd></div> : null}
       <div><dt>Original amount</dt><dd>{formatMoney(item.original_amount)}</dd></div>
-      <div><dt>{item.direction === 'receive' ? 'Received' : 'Paid'}</dt><dd>{formatMoney(received)}</dd></div>
+      <div><dt>{item.direction === 'receive' ? 'Received' : 'Paid'}</dt><dd>{item.source === 'split' && !bill ? '—' : formatMoney(received)}</dd></div>
+      {waived > 0 ? <div><dt>Waived</dt><dd>{formatMoney(waived)}</dd></div> : null}
       <div className="pending-facts-total"><dt>{item.outstanding === 0 ? 'Settled' : item.direction === 'receive' ? 'Still to receive' : 'Still to pay'}</dt><dd>{formatMoney(item.outstanding)}</dd></div>
       {bill ? <><div><dt>Full bill</dt><dd>{formatMoney(bill.total)}</dd></div>
         <div><dt>{bill.payer === 'me' ? 'Paid from' : 'Paid by'}</dt><dd>{bill.payer === 'me' ? accounts.find((account) => account.id === bill.accountId)?.name ?? 'Account' : bill.payerName}</dd></div></> : null}
     </dl>
     {split.loading ? <p className="card-note" role="status">Loading related split details…</p> : null}
     {split.error ? <p className="form-error" role="alert">{split.error}</p> : null}
-    <section className="pending-details-history"><h3>Payment history</h3>
-      {payments.length ? payments.map((payment) => <div key={payment.id}><span>{formatDate(payment.paid_on)}{payment.account ? ` · ${payment.account}` : ''}</span><strong>{formatMoney(payment.amount)}</strong></div>)
+    <section className="pending-details-history"><h3>{item.source === 'split' ? 'Payment & waiver history' : 'Payment history'}</h3>
+      {payments.length ? payments.map((payment) => <div key={payment.id}><span>{payment.waived ? 'Waived · ' : ''}{formatDate(payment.paid_on)}{payment.time ? ` · ${formatTime(payment.time)}` : ''}{payment.account ? ` · ${payment.account}` : ''}</span><strong>{formatMoney(payment.amount)}</strong></div>)
         : <p className="card-note">{item.source === 'ipo' ? 'Repayment is awaiting confirmation in the IPO page.' : 'No payments recorded yet.'}</p>}
     </section>
     <div className="modal-actions">

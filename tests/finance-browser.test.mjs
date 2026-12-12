@@ -383,20 +383,24 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   const { page } = await newPage(browser, [], undefined, undefined, finance);
   let bills = [];
   let reject = true;
-  await page.route((url) => url.origin === api && /\/rpc\/(get_finance_rows|get_finance_scope|get_split_bills|create_split_bill|update_split_bill|record_split_payment|delete_split_payment|delete_split_bill)$/.test(url.pathname), async (route) => {
+  await page.route((url) => url.origin === api && /\/rpc\/(get_finance_rows|get_finance_scope|get_split_bills|create_split_bill|update_split_bill|record_split_payment|record_split_waiver|delete_split_payment|delete_split_bill)$/.test(url.pathname), async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     const name = new URL(route.request().url()).pathname.split('/').at(-1);
     const input = route.request().postDataJSON();
     const json = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
     if (name === 'get_finance_scope') return input.p_scope === 'transactions' ? json({ version: 1 }) : route.fallback();
     if (name === 'get_finance_rows') {
-      const rows = bills.map((bill) => ({ id: bill.my_transaction_id, name: bill.name,
+      const rows = bills.filter((bill) => bill.payer === 'me').map((bill) => ({ id: bill.my_transaction_id, name: bill.name,
         kind: 'expense', source: 'manual', amount: bill.my_share, date: bill.bill_date,
         time: null, account_id: bank, account_name: 'Bank', category_id: 'food', category_name: 'Dining',
         category_emoji: null, category_archived: false, account_archived: false,
         to_account_id: null, to_account_name: null, to_account_archived: false,
         recurring_entry_id: null, investment_id: null, split_bill_id: bill.id }));
-      return json({ rows, total: rows.length, hasAny: rows.length > 0, income: 0, expense: rows.length * 250 });
+      for (const bill of bills) for (const payment of bill.payments.filter((item) => item.transaction_id)) rows.push({
+        ...rows[0], id: payment.transaction_id, name: 'Split waived: ' + bill.name, amount: payment.amount,
+        date: payment.paid_on, time: payment.paid_time, split_bill_id: bill.id,
+      });
+      return json({ rows, total: rows.length, hasAny: rows.length > 0, income: 0, expense: rows.reduce((sum, row) => sum + row.amount, 0) });
     }
     if (name === 'get_split_bills') return json(bills);
     if (reject) return json({ code: '42501', message: 'Rejected' }, 403);
@@ -414,6 +418,15 @@ test('split bills save, reload, reject failed writes, and record repayments on w
         account_id: input.p_account_id, amount: input.p_amount, paid_on: input.p_paid_on, transaction_id: null });
       return json(input.p_id);
     }
+    if (name === 'record_split_waiver') {
+      const bill = bills.find((item) => item.id === input.p_bill_id);
+      assert.equal(input.p_category_id, bill.payer === 'me' ? 'food' : null);
+      bill.payments.push({ id: input.p_id, participant_id: input.p_participant_id,
+        account_id: bill.payer === 'me' ? bank : null, amount: input.p_amount, paid_on: input.p_waived_on,
+        paid_time: input.p_waived_time, settlement_kind: 'waiver', transaction_id: bill.payer === 'me' ? 'waived-' + input.p_id : null });
+      return json(input.p_id);
+    }
+    if (name === 'delete_split_payment') bills[0].payments = bills[0].payments.filter((item) => item.id !== input.p_payment_id);
     if (name === 'delete_split_bill') bills = [];
     return json(null);
   });
@@ -471,6 +484,26 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await page.getByRole('option', { name: 'Bank', exact: true }).click();
   await payment.getByRole('button', { name: 'Record payment', exact: true }).click();
   await page.locator('.split-bill-amount').getByText('₹650', { exact: true }).waitFor();
+  reject = true;
+  await page.getByRole('button', { name: 'Waive amount', exact: true }).first().click();
+  const waiver = page.locator('.split-waiver-form');
+  await waiver.getByLabel('Amount to waive (₹)', { exact: true }).fill('50');
+  await waiver.getByRole('button', { name: 'Waiver time', exact: true }).click();
+  const waiverClock = page.getByRole('dialog', { name: 'Waiver time picker', exact: true });
+  await waiverClock.getByLabel('Hour', { exact: true }).fill('06');
+  await waiverClock.getByLabel('Minute', { exact: true }).fill('23');
+  await waiverClock.getByRole('button', { name: 'PM', exact: true }).click();
+  await waiverClock.getByRole('button', { name: 'Done', exact: true }).click();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-waiver-desktop.png'), fullPage: true });
+  await waiver.getByRole('button', { name: 'Confirm waiver', exact: true }).click();
+  await waiver.getByRole('alert').waitFor();
+  assert.equal(bills[0].payments.length, 1, 'failed waivers must not report success');
+  reject = false;
+  await waiver.getByRole('button', { name: 'Confirm waiver', exact: true }).click();
+  await page.locator('.split-bill-amount').getByText('₹600', { exact: true }).waitFor();
+  assert.equal(bills[0].payments[1].paid_time, '18:23');
+  await page.reload();
+  await page.locator('.split-bill-amount').getByText('₹600', { exact: true }).waitFor();
   await page.locator('.split-payment-history > summary').click();
   await page.getByRole('button', { name: 'Remove payment', exact: true }).waitFor();
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-details-desktop.png'), fullPage: true });
@@ -488,6 +521,7 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await openFinancePage(page, 'Transactions');
   const ownExpense = page.getByRole('row').filter({ hasText: 'Dinner together' });
   await ownExpense.getByText('₹250', { exact: false }).waitFor();
+  await page.getByRole('row').filter({ hasText: 'Split waived: Dinner together' }).getByText('₹50', { exact: false }).waitFor();
   await page.reload();
   await ownExpense.getByText('₹250', { exact: false }).waitFor();
   await page.setViewportSize({ width: 375, height: 812 });
@@ -507,6 +541,10 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-details-phone.png'), fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   page.on('dialog', (dialog) => dialog.accept());
+  await page.locator('.split-payment-history > summary').click();
+  await page.getByRole('button', { name: 'Undo waiver', exact: true }).click();
+  await page.locator('.split-bill-amount').getByText('₹650', { exact: true }).waitFor();
+  await page.reload(); await page.locator('.split-bill-amount').getByText('₹650', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Delete bill', exact: true }).click();
   await page.getByRole('heading', { name: 'No split bills found' }).waitFor();
   await page.getByRole('button', { name: 'Back to entry' }).click();
@@ -527,6 +565,22 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await page.getByRole('button', { name: 'Back to entry' }).click();
   await page.getByRole('button', { name: 'Recent entries', exact: true }).click();
   await page.getByRole('button', { name: /Dinner together/ }).getByText('₹250', { exact: true }).waitFor();
+  const friendBill = { ...bills[0], id: 'c0000000-0000-4000-8000-000000000001', name: 'Friend-paid dinner',
+    payer: 'friend', payer_name: 'Sam', account_id: null, my_share: 200, my_transaction_id: null, payments: [],
+    participants: [{ id: 'friend', name: 'Sam', share: 800, note: '', category_id: null }] };
+  bills = [friendBill];
+  await page.goto(origin + '/mobile?view=splits&bill=' + friendBill.id);
+  await page.getByRole('button', { name: 'Waive amount', exact: true }).click();
+  await waiver.getByLabel('Amount to waive (₹)', { exact: true }).fill('100');
+  assert.equal(await waiver.getByRole('combobox').count(), 0, 'debt-only waivers do not ask for an expense category');
+  await waiver.getByText('Clears this part of your debt. No expense or bank transaction is created.', { exact: true }).waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-waiver-phone.png'), fullPage: true });
+  await waiver.getByRole('button', { name: 'Confirm waiver', exact: true }).click();
+  await page.locator('.split-bill-amount').getByText('₹100', { exact: true }).waitFor();
+  assert.equal(bills[0].payments[0].transaction_id, null);
+  await page.reload(); await page.getByText('₹100 waived', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
 });
 test('split bill periods filter before pagination and keep the selected view after opening details', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);

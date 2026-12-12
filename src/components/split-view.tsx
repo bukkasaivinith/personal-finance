@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowDownLeft, ArrowLeft, Check, ChevronRight, Equal, Pencil, Plus, ReceiptText, Trash2 } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeft, Ban, Check, ChevronRight, Equal, Pencil, Plus, ReceiptText, Trash2 } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
+import { TimePicker } from '@/components/time-picker';
 import { Select } from '@/components/select';
 import { RupeeInput } from '@/components/rupee-input';
 import { FinancePeriodControls } from '@/components/finance-analysis-controls';
@@ -9,11 +10,11 @@ import { useFinanceReport } from '@/lib/finance-reports';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { mobilePath, splitBillPath, viewPaths } from '@/lib/navigation';
 import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
-import { categoriesFor, formatDate, formatMoney, isUsable, parseAmount, todayKey,
+import { categoriesFor, currentTimeKey, formatDate, formatMoney, formatTime, isUsable, parseAmount, todayKey,
   type Account, type CategoryOption, type StandardTransactionType } from '@/lib/finance';
 import { createSplitBill, deleteSplitBill, deleteSplitPayment, loadSplitBill, loadSplitBills,
-  loadSplitBillsForTransactions, recordSplitPayment, splitOutstanding, updateSplitBill,
-  type SplitBill, type SplitDraft } from '@/lib/split-api';
+  loadSplitBillsForTransactions, recordSplitPayment, recordSplitWaiver, splitOutstanding, splitWaived, updateSplitBill,
+  type SplitBill, type SplitDraft, type SplitPayment } from '@/lib/split-api';
 import './split-view.css';
 
 type SplitFields = { name: string; share: string; note: string; categoryId: string };
@@ -215,6 +216,56 @@ function PaymentForm({ bill, participantId, accounts, onSaved, onCancel }: {
   </fieldset></form>;
 }
 
+function WaiverForm({ bill, participantId, categories, standardTypes, onSaved, onCancel }: {
+  bill: SplitBill; participantId: string | null; categories: CategoryOption[]; standardTypes: StandardTransactionType[];
+  onSaved: () => void | Promise<void>; onCancel: () => void;
+}) {
+  const outstanding = splitOutstanding(bill, participantId ?? undefined);
+  const expenseType = standardTypes.find((type) => type.kind === 'expense');
+  const choices = expenseType ? categoriesFor(categories.filter(isUsable), expenseType.id) : [];
+  const defaultCategory = bill.participants.find((part) => part.id === participantId)?.categoryId ?? bill.categoryId;
+  const [amount, setAmount] = useState(String(outstanding));
+  const [date, setDate] = useState(todayKey());
+  const [time, setTime] = useState(currentTimeKey());
+  const [category, setCategory] = useState(choices.some((item) => item.id === defaultCategory) ? defaultCategory : '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const requestId = useRef(crypto.randomUUID());
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = parseAmount(amount);
+    if (!Number.isFinite(value) || value <= 0 || value > outstanding) return setError('Enter an amount within the unpaid balance.');
+    if (!date || date < bill.billDate || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time))
+      return setError('Choose a date on or after the bill and a valid time.');
+    if (bill.payer === 'me' && !choices.some((item) => item.id === category)) return setError('Choose an expense category.');
+    setSaving(true); setError('');
+    try {
+      await recordSplitWaiver({ billId: bill.id, participantId, amount: value, date, time,
+        categoryId: bill.payer === 'me' ? category : null }, requestId.current);
+      await onSaved();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not waive this amount.'); setSaving(false);
+    }
+  }
+  return <form className="split-payment-form split-waiver-form" onSubmit={(event) => void submit(event)}>
+    <fieldset disabled={saving} className="split-payment-fields">
+      <div className="split-payment-title"><Ban size={16} /><span>Waive amount</span><small>{formatMoney(outstanding)} outstanding</small></div>
+      <label>Amount to waive (₹)<RupeeInput value={amount} onValueChange={setAmount} /></label>
+      <DatePicker label="Waiver date" value={date} min={bill.billDate} onChange={setDate} />
+      <TimePicker label="Waiver time" value={time} onChange={setTime} clearable={false} disabled={saving} />
+      {bill.payer === 'me' ? <label className="split-waiver-category">Expense category<Select value={category} onChange={(event) => setCategory(event.target.value)}>
+        <option value="">Choose category</option>{choices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </Select></label> : null}
+      <p className="form-hint split-waiver-note">{bill.payer === 'me'
+        ? 'Adds the waived amount to your expenses at the selected date and time. Your bank balance stays unchanged because you already paid the bill.'
+        : 'Clears this part of your debt. No expense or bank transaction is created.'}</p>
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      <div><button className="primary-button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Confirm waiver'}</button>
+        <button className="text-button" type="button" onClick={onCancel} disabled={saving}>Cancel</button></div>
+    </fieldset>
+  </form>;
+}
+
 export function SplitPage({ accounts, categories, standardTypes, onChanged, startNew = false, billId, mobile = false }: {
   accounts: Account[]; categories: CategoryOption[]; standardTypes: StandardTransactionType[];
   onChanged?: () => void | Promise<void>; startNew?: boolean; billId?: string; mobile?: boolean;
@@ -242,6 +293,7 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<SplitBill | 'new' | null>(startNew ? 'new' : null);
   const [paying, setPaying] = useState<string | null>(null);
+  const [waiving, setWaiving] = useState<string | null>(null);
   const [error, setError] = useState('');
   useEffect(() => { setPage(0); }, [from, to]);
   useEffect(() => {
@@ -270,6 +322,7 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
   async function changed() {
     setEditing(null);
     setPaying(null);
+    setWaiving(null);
     setRevision((value) => value + 1);
     await onChanged?.();
   }
@@ -285,10 +338,12 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not delete the bill.'); }
   }
 
-  async function removePayment(paymentId: string) {
-    if (!window.confirm('Remove this payment and recalculate account balances?')) return;
+  async function removePayment(payment: SplitPayment) {
+    if (!window.confirm(payment.kind === 'waiver'
+      ? 'Undo this waiver? Its expense, if any, will be removed and the amount will be owed again.'
+      : 'Remove this payment and recalculate account balances?')) return;
     setError('');
-    try { await deleteSplitPayment(paymentId); await changed(); }
+    try { await deleteSplitPayment(payment.id); await changed(); }
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not remove the payment.'); }
   }
 
@@ -320,6 +375,7 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
         ? bill.participants.reduce((sum, part) => sum + Math.round(splitOutstanding(bill, part.id) * 100), 0) / 100
         : splitOutstanding(bill);
       const hasPayments = bill.payments.length > 0;
+      const ownWaived = bill.payer === 'friend' ? splitWaived(bill) : 0;
       const overview = <>
           <span className="split-bill-name"><strong>{bill.name}</strong><small>{formatDate(bill.billDate)} <i /> {bill.participants.length + 1} people</small>
             <span className={`split-status${outstanding === 0 ? ' settled' : ''}`}>{outstanding === 0 ? 'Settled' : bill.payer === 'me' ? 'You paid' : `${bill.payerName} paid`}</span></span>
@@ -337,26 +393,36 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
           <div className="split-detail-heading"><h3>{bill.payer === 'me' ? 'Repayments' : 'Shares & payments'}</h3><span>{bill.participants.length + 1} people</span></div>
           <div className="split-person-list">
             {bill.payer === 'friend' ? <div className="split-person"><div className="split-person-info"><strong>My payment to {bill.payerName}</strong>
-              <small>{formatMoney(bill.myShare - outstanding)} paid · {formatMoney(outstanding)} remaining</small></div>
-              {outstanding > 0 ? <button className="primary-button split-record-payment" type="button" onClick={() => setPaying(bill.id)}><Plus size={15} /> Record payment</button> : null}
+              <small>{formatMoney(Math.round((bill.myShare - outstanding - ownWaived) * 100) / 100)} paid · {formatMoney(outstanding)} remaining</small>
+              {ownWaived > 0 ? <small>{formatMoney(ownWaived)} waived</small> : null}</div>
+              {outstanding > 0 ? <div className="split-person-actions"><button className="primary-button split-record-payment" type="button" onClick={() => { setPaying(bill.id); setWaiving(null); }}><Plus size={15} /> Record payment</button>
+                <button className="secondary-button" type="button" onClick={() => { setWaiving(bill.id); setPaying(null); }}><Ban size={15} /> Waive amount</button></div> : null}
               {paying === bill.id ? <PaymentForm bill={bill} participantId={null} accounts={accounts}
-                onSaved={changed} onCancel={() => setPaying(null)} /> : null}</div> : null}
+                onSaved={changed} onCancel={() => setPaying(null)} /> : null}
+              {waiving === bill.id ? <WaiverForm bill={bill} participantId={null} categories={categories} standardTypes={standardTypes}
+                onSaved={changed} onCancel={() => setWaiving(null)} /> : null}</div> : null}
             {bill.participants.map((part) => {
               const remaining = splitOutstanding(bill, part.id);
+              const waived = splitWaived(bill, part.id);
+              const received = Math.round((part.share - remaining - waived) * 100) / 100;
               return <div className="split-person" key={part.id}><div className="split-person-info"><strong>{part.name}</strong>
                 <small>{formatMoney(part.share)} share{part.note ? ` · ${part.note}` : ''}</small>
-                {bill.payer === 'me' && remaining > 0 && remaining < part.share ? <small>{formatMoney(part.share - remaining)} received</small> : null}</div>
-                {bill.payer === 'me' ? <div className="split-person-due"><strong>{formatMoney(remaining)}</strong><small>{remaining === 0 ? <><Check size={11} /> Received</> : remaining < part.share ? 'Partly paid' : 'Awaiting payment'}</small></div> : <div className="split-person-due"><strong>{formatMoney(part.share)}</strong><small>Share of bill</small></div>}
-                {bill.payer === 'me' && remaining > 0 ? <button className="primary-button split-record-payment" type="button" onClick={() => setPaying(part.id)}><Plus size={15} /> Record repayment</button> : null}
+                {bill.payer === 'me' && received > 0 ? <small>{formatMoney(received)} received</small> : null}
+                {bill.payer === 'me' && waived > 0 ? <small>{formatMoney(waived)} waived</small> : null}</div>
+                {bill.payer === 'me' ? <div className="split-person-due"><strong>{formatMoney(remaining)}</strong><small>{remaining === 0 ? <><Check size={11} /> {waived > 0 ? 'Settled' : 'Received'}</> : waived > 0 ? 'Partly waived' : remaining < part.share ? 'Partly paid' : 'Awaiting payment'}</small></div> : <div className="split-person-due"><strong>{formatMoney(part.share)}</strong><small>Share of bill</small></div>}
+                {bill.payer === 'me' && remaining > 0 ? <div className="split-person-actions"><button className="primary-button split-record-payment" type="button" onClick={() => { setPaying(part.id); setWaiving(null); }}><Plus size={15} /> Record repayment</button>
+                  <button className="secondary-button" type="button" onClick={() => { setWaiving(part.id); setPaying(null); }}><Ban size={15} /> Waive amount</button></div> : null}
                 {paying === part.id ? <PaymentForm bill={bill} participantId={part.id} accounts={accounts}
-                  onSaved={changed} onCancel={() => setPaying(null)} /> : null}</div>;
+                  onSaved={changed} onCancel={() => setPaying(null)} /> : null}
+                {waiving === part.id ? <WaiverForm bill={bill} participantId={part.id} categories={categories} standardTypes={standardTypes}
+                  onSaved={changed} onCancel={() => setWaiving(null)} /> : null}</div>;
             })}
           </div>
-          {bill.payments.length ? <details className="split-payment-history"><summary>Payment history <span>{bill.payments.length}</span><ChevronRight size={13} /></summary>
-            {bill.payments.map((payment) => <div key={payment.id}><span>{formatDate(payment.paidOn)} · {accountNames.get(payment.accountId) ?? 'Account'}
+          {bill.payments.length ? <details className="split-payment-history"><summary>Payment & waiver history <span>{bill.payments.length}</span><ChevronRight size={13} /></summary>
+            {bill.payments.map((payment) => <div key={payment.id}><span>{payment.kind === 'waiver' ? 'Waived · ' : ''}{formatDate(payment.paidOn)}{payment.paidTime ? ` · ${formatTime(payment.paidTime)}` : ''}{payment.accountId ? ` · ${accountNames.get(payment.accountId) ?? 'Account'}` : ''}
               {bill.payer === 'me' ? ` · ${bill.participants.find((part) => part.id === payment.participantId)?.name ?? 'Friend'}` : ''}</span>
-              <strong>{formatMoney(payment.amount)}</strong><button className="ghost-button danger" type="button" aria-label="Remove payment" onClick={() => void removePayment(payment.id)}><Trash2 size={15} /></button></div>)}</details> : null}
-          <div className="split-bill-actions"><button className="text-button" type="button" disabled={hasPayments} title={hasPayments ? 'Remove payments before editing' : undefined} onClick={() => setEditing(bill)}><Pencil size={15} /> Edit bill</button>
+              <strong>{formatMoney(payment.amount)}</strong><button className="ghost-button danger" type="button" aria-label={payment.kind === 'waiver' ? 'Undo waiver' : 'Remove payment'} onClick={() => void removePayment(payment)}><Trash2 size={15} /></button></div>)}</details> : null}
+          <div className="split-bill-actions"><button className="text-button" type="button" disabled={hasPayments} title={hasPayments ? 'Remove payments and waivers before editing' : undefined} onClick={() => setEditing(bill)}><Pencil size={15} /> Edit bill</button>
             <button className="text-button danger" type="button" onClick={() => void removeBill(bill)}><Trash2 size={15} /> Delete bill</button></div>
         </div>
       </article>;
