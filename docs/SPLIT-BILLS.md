@@ -6,6 +6,8 @@ For waivers, also apply `supabase/migrations/20261212180000_split_bill_waivers.s
 
 For the summary cards, apply `supabase/migrations/20261212190000_split_bill_totals.sql` after the waiver migration. **Total received** counts actual repayments received from friends, excluding outgoing payments and waivers. **Total waived off** counts waived receivables and waived payables. Both cards use the repayment/waiver date, not the bill date: a November bill repaid in December contributes to December's received total. They also follow the bill-description search and cover every matching record across all pages. The bill list itself continues to use bill dates.
 
+Analysis also shows **Total waived off**, using the same summary function and the selected period's actual waiver dates. It summarizes all split waivers in the period independently of the statement's account, category, type, source and search filters. All time passes no date bounds, including debt-only waivers outside the transaction statement's date range. The card is informational and does not add the waived expense a second time. If the summary function is unavailable, its card shows the error while the rest of Analysis continues to work.
+
 Open Personal Financing → Split bills, or Add transaction → Split this bill with friends. The phone entry screen also has Split this bill and View split bills buttons.
 
 Enter the full bill, who paid, your expense category, and the number of friends. Equal shares are suggested, with any remainder of a paisa assigned deterministically. Shares can be changed and must add up to the bill. Friend categories and notes describe their shares; only the user's share contributes to expense reports.

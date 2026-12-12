@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Banknote,
+  Ban,
   CreditCard,
   FileText,
   PiggyBank,
@@ -21,6 +22,8 @@ import { RupeeInput } from '@/components/rupee-input';
 import { EmptyPanel, Metric, ProgressRow, SectionHeading } from '@/components/ui';
 import { ItemActions, StatusTag } from '@/components/item-actions';
 import { loadSavingsBalances, savingsLocations, type SavingsBalance } from '@/lib/savings-api';
+import { loadSplitBillTotals } from '@/lib/split-api';
+import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
 import { AnalyticsTrend, DashboardCashFlow } from '@/components/finance-charts';
 import { financePageSize, loadFinancePage, loadFinanceFacets, loadFinanceAnalysis, useFinanceReport, loadAllFinanceRows, type FinanceScopeSummary, type FinancePage } from '@/lib/finance-reports';
 import type { FinanceActions } from '@/lib/finance-actions';
@@ -787,6 +790,7 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
   accountTransactions: Transaction[];
   report?: FinanceScopeSummary | null;
 }) {
+  const ownerId = useCurrentFinanceProfile()?.id;
   const [range, setRange] = useState<AnalyticsRange>('monthly');
   const [rangeOffset, setRangeOffset] = useState(0);
   const monthly = rangeForPreset('monthly');
@@ -822,6 +826,10 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
     : range === 'all' ? { from: '', to: '' } : rangeForPreset(range, rangeOffset);
   const facetFrom = selectedRange.from;
   const facetTo = selectedRange.to;
+  const waiverRequest = useMemo(() => ownerId && (range === 'all' || (facetFrom && facetTo && facetFrom <= facetTo))
+    ? (signal: AbortSignal) => loadSplitBillTotals({ from: facetFrom, to: facetTo, search: '' }, signal) : null,
+  [ownerId, range, facetFrom, facetTo]);
+  const waiverTotal = useFinanceReport(waiverRequest);
   const facetRequest = useMemo(() => report && (range === 'all' || (facetFrom && facetTo && facetFrom <= facetTo))
     ? (signal: AbortSignal) => loadFinanceFacets(facetFrom, facetTo, true, signal)
     : null, [report, range, facetFrom, facetTo]);
@@ -961,6 +969,8 @@ export function AnalyticsView({ transactions, accounts, accountTransactions, rep
         <Metric label="Income" value={formatMoney(income)} foot={previous ? 'Previous ' + formatMoney(previous.income) : 'Selected period'} icon={<ArrowDownLeft size={16} />} />
         <Metric label="Net position" value={formatMoney(accountBalance)} foot={range === 'all' ? 'Total money in accounts' : `Account balances as of ${formatDate(to)}`} icon={<Wallet size={16} />} />
         <Metric label="Expenses" value={formatMoney(expense)} foot={previous ? 'Previous ' + formatMoney(previous.expense) : 'Selected period'} icon={<ArrowUpRight size={16} />} />
+        <Metric className="analytics-waiver" label="Total waived off" value={waiverTotal.data ? formatMoney(waiverTotal.data.waived) : '—'}
+          foot={waiverTotal.error ? <span className="negative" role="alert">{waiverTotal.error}</span> : 'All split waivers in selected period'} icon={<Ban size={16} />} />
         <Metric label="Remaining" value={formatMoney(income - expense)} foot="Income minus expenses in this period" icon={<Wallet size={16} />} />
         <Metric label="Savings rate" value={savingsRate === null ? '—' : savingsRate + '%'} foot={`${formatMoney(rollups.savingsDeposits)} added to Savings from other accounts${savingsRate === null ? ' · No income in this period' : ''}`} icon={<PiggyBank size={16} />} />
         <Metric label="Largest expense" value={rollups.largestExpense ? formatMoney(rollups.largestExpense.amount) : '—'} foot={rollups.largestExpense?.name ?? 'No expenses in this period'} icon={<ArrowUpRight size={16} />} />

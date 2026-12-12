@@ -1761,16 +1761,33 @@ test('Analytics offers only filters matching the other selections and selected d
     { ...cash, name: 'Cash deposit', transaction_type_id: 'deposit', transaction_type_name: 'Deposit', transaction_kind: 'transfer', to_account_id: bank.account_id, to_account_name: bank.account_name, transaction_date: date(15) },
   ].map((row, index) => ({ ...transaction, ...row, id: 'analytics-' + index }));
   const { page } = await newPage(browser, rows);
+  const olderDate = new Date(today.getFullYear(), today.getMonth() - 1, 5).toLocaleDateString('sv-SE');
+  const waivers = [{ date: date(15), amount: 31.67 }, { date: date(14), amount: 20 }, { date: olderDate, amount: 100 }];
+  const waiverQueries = [];
+  let waiverUnavailable = false;
+  await page.route((url) => url.origin === api && url.pathname === '/rest/v1/rpc/get_split_bill_totals', (route) => {
+    const input = route.request().postDataJSON();
+    waiverQueries.push(input);
+    assert.equal(input.p_search, '', 'the card summarizes the whole selected period');
+    if (waiverUnavailable) return route.fulfill({ status: 404, json: { code: 'PGRST202' }, headers: { 'access-control-allow-origin': '*' } });
+    const waived = waivers.filter((item) => (!input.p_from || item.date >= input.p_from) && (!input.p_to || item.date <= input.p_to))
+      .reduce((sum, item) => sum + item.amount, 0);
+    return route.fulfill({ json: { received: 0, waived }, headers: { 'access-control-allow-origin': '*' } });
+  });
   await page.clock.setFixedTime(today);
   await page.goto(origin + '/analytics');
   await signIn(page);
 
   const search = page.getByRole('searchbox', { name: 'Search transactions' });
+  const waiverCard = page.locator('.analytics-waiver');
+  await waiverCard.getByText('₹51.67', { exact: true }).waitFor();
   const monthRange = await page.locator('.analytics-controls').locator('p').first().textContent();
   await page.locator('.analytics-controls').getByRole('button', { name: 'Previous' }).click();
   assert.notEqual(await page.locator('.analytics-controls').locator('p').first().textContent(), monthRange);
+  await waiverCard.getByText('₹100', { exact: true }).waitFor();
   await page.locator('.analytics-controls').getByRole('button', { name: 'Next' }).click();
   assert.equal(await page.locator('.analytics-controls').locator('p').first().textContent(), monthRange);
+  await waiverCard.getByText('₹51.67', { exact: true }).waitFor();
   await page.locator('.metric-card').filter({ hasText: 'Remaining' }).waitFor();
   const statement = page.locator('.finance-analytics-table');
   for (const [term, name, count] of [
@@ -1813,6 +1830,7 @@ test('Analytics offers only filters matching the other selections and selected d
   await statement.getByText('Electricity payment').waitFor();
 
   await page.getByRole('button', { name: 'Daily', exact: true }).click();
+  await waiverCard.getByText('₹31.67', { exact: true }).waitFor();
   assert.equal(await filter('Account').textContent(), 'Bank');
   assert.equal(await filter('Category').textContent(), 'All');
   assert.equal(await filter('Type').textContent(), 'Expense');
@@ -1824,6 +1842,27 @@ test('Analytics offers only filters matching the other selections and selected d
   await checkMenu('Category', ['Food', 'Household']);
   await checkMenu('Account', ['Bank', 'Cash'], 'All');
   await checkMenu('Type', ['Income', 'Expense', 'Transfer between accounts']);
+  await waiverCard.getByText('₹51.67', { exact: true }).waitFor();
+  const controls = page.locator('.analytics-controls');
+  await controls.getByRole('button', { name: 'Custom', exact: true }).click();
+  await controls.locator('.date-picker').filter({ has: page.getByText('From', { exact: true }) }).getByRole('button').click();
+  await page.getByRole('dialog', { name: 'From calendar' }).getByRole('button', { name: 'Today', exact: true }).click();
+  await waiverCard.getByText('₹31.67', { exact: true }).waitFor();
+  await controls.getByRole('button', { name: 'All time', exact: true }).click();
+  await waiverCard.getByText('₹151.67', { exact: true }).waitFor();
+  assert.equal(waiverQueries.at(-1).p_from, null);
+  assert.equal(waiverQueries.at(-1).p_to, null);
+  waiverUnavailable = true;
+  await controls.getByRole('button', { name: 'Daily', exact: true }).click();
+  await waiverCard.getByRole('alert').getByText('The database update for this feature is pending.', { exact: true }).waitFor();
+  await statement.getByText('Grocery purchase', { exact: true }).waitFor();
+  waiverUnavailable = false;
+  await controls.getByRole('button', { name: 'Monthly', exact: true }).click();
+  await waiverCard.getByText('₹51.67', { exact: true }).waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await waiverCard.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'analysis-waiver-desktop.png') });
+  await page.setViewportSize({ width: 375, height: 812 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await waiverCard.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'analysis-waiver-phone.png') });
 });
 
 test('Analytics charts investments and savings and appends statement rows on scroll', { timeout: 120000 }, async (t) => {

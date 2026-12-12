@@ -1,5 +1,8 @@
 .finance-analytics-filters { width: 100%; }
 .finance-analytics-search { flex: 1 0 100%; min-width: 0; }
+.analytics-waiver .metric-value, .analytics-waiver .metric-foot { display: block; }
+.analytics-waiver .metric-value { overflow-wrap: anywhere; white-space: normal; }
+.analytics-waiver .metric-foot { line-height: 1.5; }
 .finance-drilldown { display: flex; justify-content: space-between; gap: 1rem; width: 100%; padding: 0.65rem 0; text-align: left; }
 .finance-drilldown[aria-pressed="true"] { font-weight: 700; }
 .finance-export-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }

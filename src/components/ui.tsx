@@ -66,12 +66,14 @@ export function Metric({
   foot,
   icon,
   action,
+  className,
 }: {
   label: string;
   value: string;
   foot: ReactNode;
   icon: ReactNode;
   action?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'aria-expanded' | 'aria-controls'>;
+  className?: string;
 }) {
   const content = (
     <>
@@ -84,8 +86,8 @@ export function Metric({
     </>
   );
   return action
-    ? <button className="metric-card" type="button" {...action}>{content}</button>
-    : <article className="metric-card">{content}</article>;
+    ? <button className={className ? `metric-card ${className}` : 'metric-card'} type="button" {...action}>{content}</button>
+    : <article className={className ? `metric-card ${className}` : 'metric-card'}>{content}</article>;
 }
 
 export function EmptyPanel({
