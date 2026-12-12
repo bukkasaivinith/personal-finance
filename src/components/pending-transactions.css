@@ -1,0 +1,43 @@
+.pending-page { display: grid; gap: 20px; min-width: 0; }
+.pending-heading { align-items: center; display: flex; flex-wrap: wrap; gap: 15px; justify-content: space-between; }
+.pending-heading h2 { font-family: 'Playfair Display', Georgia, serif; font-size: 26px; font-weight: 500; margin: 0; }
+.pending-heading p { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 6px 0 0; }
+.pending-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 0; }
+.pending-metrics .metric-value, .pending-metrics .metric-foot { display: block; }
+.pending-toolbar { align-items: center; display: flex; flex-wrap: wrap; gap: 15px; justify-content: space-between; }
+.pending-toolbar .search-field { flex: 1; max-width: 480px; min-width: 180px; }
+.pending-history-toggle { margin-top: 16px; }
+.pending-form-fields { border: 0; margin: 0; min-width: 0; padding: 0; }
+.pending-rows { margin-top: 20px; }
+.pending-row { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 16px; padding: 22px 0; }
+.pending-row:last-child { padding-bottom: 0; }
+.pending-direction { align-items: center; background: var(--green-soft); border-radius: 12px; color: var(--green); display: flex; flex-shrink: 0; height: 42px; justify-content: center; width: 42px; }
+.pending-direction.pay { background: #f8ede9; color: var(--red); }
+.pending-person { flex: 1; min-width: 150px; }
+.pending-person > strong { font-size: 14px; }
+.pending-person p { color: var(--ink); font-size: 12px; margin: 5px 0; }
+.pending-person small { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 10px; gap: 8px; line-height: 1.7; }
+.pending-person small span { background: #f2f5ef; border: 1px solid var(--line); border-radius: 5px; color: var(--green); padding: 1px 6px; }
+.pending-amount { margin-left: auto; text-align: right; }
+.pending-amount strong { display: block; font-family: 'Playfair Display', Georgia, serif; font-size: 25px; font-weight: 500; }
+.pending-amount small { color: var(--muted); display: block; font-size: 10px; margin-top: 4px; }
+.pending-row-actions { align-items: center; display: flex; gap: 7px; }
+.pending-row-actions button:disabled { opacity: .4; }
+.pending-payment-history { color: var(--muted); flex-basis: 100%; font-size: 11px; margin-left: 58px; }
+.pending-payment-history summary { color: var(--green); cursor: pointer; padding: 5px 0; }
+.pending-payment-history > div { align-items: center; display: flex; gap: 15px; padding: 10px 0; }
+.pending-payment-history > div strong { color: var(--ink); margin-left: auto; }
+.pending-empty { color: var(--muted); padding: 40px 15px; text-align: center; }
+.pending-empty svg { color: var(--green); }
+.pending-empty h3 { color: var(--ink); margin-top: 12px; }
+.pending-empty p { font-size: 12px; }
+@media(max-width:700px) {
+  .pending-metrics { gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .pending-metrics > :last-child { grid-column: 1 / -1; }
+  .pending-row { gap: 12px; }
+  .pending-row-actions { flex-basis: 100%; margin-left: 54px; }
+  .pending-person { min-width: 110px; }
+  .pending-amount strong { font-size: 22px; }
+  .pending-toolbar .search-field { flex-basis: 100%; max-width: none; }
+  .pending-payment-history { margin-left: 0; }
+}

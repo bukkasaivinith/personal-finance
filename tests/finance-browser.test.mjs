@@ -446,6 +446,7 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await page.getByRole('option', { name: 'Bank', exact: true }).click();
   await payment.getByRole('button', { name: 'Record payment', exact: true }).click();
   await page.getByText('₹650 to receive', { exact: true }).waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-bills-desktop.png'), fullPage: true });
   await openFinancePage(page, 'Transactions');
   const ownExpense = page.getByRole('row').filter({ hasText: 'Dinner together' });
   await ownExpense.getByText('₹250', { exact: false }).waitFor();
@@ -454,9 +455,11 @@ test('split bills save, reload, reject failed writes, and record repayments on w
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(origin + '/mobile?view=splits');
   await page.locator('.split-bill summary').waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-bills-phone.png'), fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.getByRole('button', { name: 'Split a bill', exact: true }).click();
   await page.getByLabel('Bill description', { exact: true }).waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'split-entry-phone.png'), fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.locator('.split-bill summary').click();
@@ -498,6 +501,93 @@ async function signIn(page, email = user.email, reopenPage = true) {
   if (reopenPage && new URL(requestedUrl).pathname !== '/') await page.goto(requestedUrl);
 }
 
+test('Pending transactions combines sources and saves, settles and corrects manual amounts', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t);
+  const finance = {
+    types: ['expense','income'].map(kind => ({ id: kind, kind, is_standard: true })),
+    accounts: [{ id: 'bank', name: 'Bank', opening_balance: 1000, opening_balance_date: '2026-01-01', is_liability: false, is_active: true, deleted_at: null }],
+    categories: [{ id: 'shared', name: 'Shared expenses', is_active: true, deleted_at: null }],
+    links: ['expense','income'].map(kind => ({ category_id: 'shared', transaction_type_id: kind })),
+  };
+  const { page } = await newPage(browser, [], undefined, undefined, finance);
+  let manual = null;
+  let reject = true;
+  const base = { original_amount: 200, outstanding: 200, recorded_on: '2026-12-01', due_on: null, payments: [] };
+  const automatic = [
+    { ...base, id:'split:1',source_id:'split1',source:'split',direction:'receive',person:'Jo',description:'Dinner together' },
+    { ...base, id:'ipo:1',source_id:'ipo1',source:'ipo',direction:'receive',person:'Pat',description:'Example IPO' },
+    { ...base, id:'split:2',source_id:'split2',source:'split',direction:'pay',person:'Sam',description:'Trip tickets' },
+  ];
+  await page.route((url) => url.origin === api && /\/rpc\/(get_pending_transactions|save_pending_transaction|record_pending_payment|undo_pending_payment|delete_pending_transaction)$/.test(url.pathname), async route => {
+    if(route.request().method()!=='POST') return route.fallback();
+    const input=route.request().postDataJSON(), name=new URL(route.request().url()).pathname.split('/').at(-1);
+    const json=(data,status=200)=>route.fulfill({status,json:data,headers:{'access-control-allow-origin':'*'}});
+    if(name==='get_pending_transactions') {
+      const rows=[...automatic,...manual?[manual]:[]].filter(row=>(input.p_direction==='all'||row.direction===input.p_direction)
+        && (row.outstanding>0||input.p_include_settled) && (row.person+' '+row.description).toLowerCase().includes(input.p_search.toLowerCase()));
+      return json({rows,total:rows.length,receive:rows.filter(row=>row.direction==='receive').reduce((sum,row)=>sum+row.outstanding,0),
+        pay:rows.filter(row=>row.direction==='pay').reduce((sum,row)=>sum+row.outstanding,0)});
+    }
+    if(reject) return json({code:'42501',message:'Rejected'},403);
+    if(name==='save_pending_transaction') {
+      manual={...base,id:'manual:'+input.p_request_id,source_id:input.p_id??input.p_request_id,source:'manual',direction:input.p_direction,
+        person:input.p_person,description:input.p_description,original_amount:input.p_amount,outstanding:input.p_amount,
+        recorded_on:input.p_recorded_on,due_on:input.p_due_on,payments:[]};
+      return json(manual.source_id);
+    }
+    if(name==='record_pending_payment') {
+      assert.equal(input.p_account_id,'bank'); assert.equal(input.p_category_id,'shared');
+      manual.outstanding-=input.p_amount;
+      manual.payments.push({id:input.p_id,amount:input.p_amount,paid_on:input.p_paid_on,transaction_id:'linked-payment'});
+      return json(input.p_id);
+    }
+    if(name==='undo_pending_payment') { manual.outstanding+=manual.payments[0].amount;manual.payments=[]; }
+    if(name==='delete_pending_transaction') manual=null;
+    return json(null);
+  });
+  await page.goto(origin+'/pending-transactions'); await signIn(page);
+  await page.getByText('Dinner together',{exact:true}).waitFor();
+  await page.getByText('Example IPO',{exact:true}).waitFor();
+  await page.getByText('Trip tickets',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('link',{name:'Manage split'}).count(),2);
+  await page.getByRole('button',{name:'Add pending amount',exact:true}).click();
+  let form=page.getByRole('dialog',{name:'Add pending amount',exact:true});
+  await form.getByLabel('Person',{exact:true}).fill('Alex');
+  await form.getByLabel('Description',{exact:true}).fill('Weekend outing');
+  await form.getByLabel('Amount (₹)',{exact:true}).fill('500');
+  await form.getByRole('button',{name:'Save pending amount'}).click();
+  await form.getByRole('alert').waitFor(); assert.equal(manual,null);
+  reject=false; await form.getByRole('button',{name:'Save pending amount'}).click();
+  await page.getByText('Weekend outing',{exact:true}).waitFor();
+  await page.reload(); await page.getByText('Weekend outing',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Edit pending amount for Alex'}).click();
+  form=page.getByRole('dialog',{name:'Edit pending amount',exact:true});
+  await form.getByLabel('Description',{exact:true}).fill('Weekend outing corrected');
+  await form.getByRole('button',{name:'Save pending amount'}).click();
+  const row=page.locator('.pending-row').filter({hasText:'Alex'});
+  await row.getByRole('button',{name:'Record payment',exact:true}).click();
+  form=page.getByRole('dialog',{name:'Record money received',exact:true});
+  await form.getByLabel('Amount (₹)',{exact:true}).fill('100');
+  for(const [label,choice] of [['Account','Bank'],['Category','Shared expenses']]) {
+    await form.getByRole('combobox',{name:label,exact:true}).click();await page.getByRole('option',{name:choice,exact:true}).click();
+  }
+  await form.getByRole('button',{name:'Record payment',exact:true}).click();
+  await row.getByText('₹400',{exact:true}).waitFor();
+  assert.equal(await row.getByRole('button',{name:'Edit pending amount for Alex'}).isDisabled(),true);
+  await page.reload();await row.getByText('₹400',{exact:true}).waitFor();
+  if(process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({path:join(process.env.FINANCE_UI_PREVIEW_DIR,'pending-transactions-desktop.png'),fullPage:true});
+  await page.setViewportSize({width:375,height:812});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  if(process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({path:join(process.env.FINANCE_UI_PREVIEW_DIR,'pending-transactions-phone.png'),fullPage:true});
+  await row.getByText('Payment history (1)',{exact:true}).click();
+  page.on('dialog',dialog=>dialog.accept());
+  await row.getByRole('button',{name:'Undo payment ₹100'}).click();
+  await row.getByText('₹500',{exact:true}).waitFor();
+  await row.getByRole('button',{name:'Delete pending amount for Alex'}).click();
+  await page.getByRole('searchbox',{name:'Search pending transactions'}).fill('Alex');
+  await page.getByText('Nothing pending here',{exact:true}).waitFor();
+});
+
 test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const { page } = await newPage(browser);
@@ -511,7 +601,7 @@ test('every successful sign-in opens Dashboard', { timeout: 120000 }, async (t) 
     assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#finance-navigation').isVisible(), true);
     assert.deepEqual(await page.locator('#finance-navigation a').allTextContents(),
-      ['Dashboard', 'Transactions', 'Split bills', 'Analysis', 'Accounts', 'Savings', 'Categories', 'Recurring']);
+      ['Dashboard', 'Transactions', 'Split bills', 'Pending transactions', 'Analysis', 'Accounts', 'Savings', 'Categories', 'Recurring']);
     await openFinancePage(page, 'Transactions');
     await waitForHeading(page, 'Transactions');
     await page.reload();
