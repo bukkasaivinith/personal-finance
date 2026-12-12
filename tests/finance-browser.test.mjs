@@ -698,7 +698,7 @@ test('Pending transactions combines sources and saves, settles and corrects manu
   await details.getByText('₹400', { exact: true }).waitFor();
   await details.getByRole('link', { name: 'Open split bill', exact: true }).click();
   await page.waitForURL('**/transactions/splits/' + splitId);
-  await page.getByText('Who owes what', { exact: true }).waitFor();
+  await page.getByText('Repayments', { exact: true }).waitFor();
   await openFinancePage(page, 'Pending transactions');
   await page.getByRole('button', { name: 'View details for Pat · Example IPO', exact: true }).click();
   details = page.getByRole('dialog', { name: 'Pending transaction details', exact: true });

@@ -86,7 +86,6 @@
 .split-person-due { margin-inline: auto 4px; text-align: right; }
 .split-person-due > strong { display: block; font-size: 13px; font-weight: 500; }
 .split-person-due small { align-items: center; color: var(--green); display: flex; font-size: 10px; gap: 4px; justify-content: end; margin-top: 5px; }
-.split-person .secondary-button { font-size: 11px; }
 .split-person .split-payment-form { flex-basis: 100%; }
 .split-payment-form { background: #fafbf8; border: 1px solid var(--line); border-radius: 9px; margin-top: 4px; padding: 16px; }
 .split-payment-fields { align-items: end; border: 0; display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; min-width: 0; padding: 0; }
@@ -143,7 +142,7 @@
   .split-bill-summary-amounts strong { font-size: 23px; }
   .split-bill-detail, .split-bill-overview { padding: 22px 18px; }
   .split-person { gap: 12px; }
-  .split-person .secondary-button { flex-basis: 100%; justify-self: start; }
+  .split-person .split-record-payment { flex-basis: 100%; justify-self: start; }
   .split-person-due { margin-inline: auto 0; }
   .split-payment-title { align-items: start; flex-wrap: wrap; }
   .split-payment-title small { flex-basis: 100%; margin-left: 23px; }

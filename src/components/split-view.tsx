@@ -334,11 +334,11 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
         <header className="split-bill-overview">{overview}</header>
         <div className="split-bill-detail"><div className="split-bill-stats">
           <span>{bill.payer === 'me' ? 'Paid from' : 'Paid by'} <strong>{bill.payer === 'me' ? accountNames.get(bill.accountId ?? '') ?? 'Account' : bill.payerName}</strong></span></div>
-          <div className="split-detail-heading"><h3>{bill.payer === 'me' ? 'Who owes what' : 'Shares & payments'}</h3><span>{bill.participants.length + 1} people</span></div>
+          <div className="split-detail-heading"><h3>{bill.payer === 'me' ? 'Repayments' : 'Shares & payments'}</h3><span>{bill.participants.length + 1} people</span></div>
           <div className="split-person-list">
             {bill.payer === 'friend' ? <div className="split-person"><div className="split-person-info"><strong>My payment to {bill.payerName}</strong>
               <small>{formatMoney(bill.myShare - outstanding)} paid · {formatMoney(outstanding)} remaining</small></div>
-              {outstanding > 0 ? <button className="secondary-button" type="button" onClick={() => setPaying(bill.id)}><Plus size={15} /> Record payment</button> : null}
+              {outstanding > 0 ? <button className="primary-button split-record-payment" type="button" onClick={() => setPaying(bill.id)}><Plus size={15} /> Record payment</button> : null}
               {paying === bill.id ? <PaymentForm bill={bill} participantId={null} accounts={accounts}
                 onSaved={changed} onCancel={() => setPaying(null)} /> : null}</div> : null}
             {bill.participants.map((part) => {
@@ -347,7 +347,7 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
                 <small>{formatMoney(part.share)} share{part.note ? ` · ${part.note}` : ''}</small>
                 {bill.payer === 'me' && remaining > 0 && remaining < part.share ? <small>{formatMoney(part.share - remaining)} received</small> : null}</div>
                 {bill.payer === 'me' ? <div className="split-person-due"><strong>{formatMoney(remaining)}</strong><small>{remaining === 0 ? <><Check size={11} /> Received</> : remaining < part.share ? 'Partly paid' : 'Awaiting payment'}</small></div> : <div className="split-person-due"><strong>{formatMoney(part.share)}</strong><small>Share of bill</small></div>}
-                {bill.payer === 'me' && remaining > 0 ? <button className="secondary-button" type="button" onClick={() => setPaying(part.id)}><Plus size={15} /> Record repayment</button> : null}
+                {bill.payer === 'me' && remaining > 0 ? <button className="primary-button split-record-payment" type="button" onClick={() => setPaying(part.id)}><Plus size={15} /> Record repayment</button> : null}
                 {paying === part.id ? <PaymentForm bill={bill} participantId={part.id} accounts={accounts}
                   onSaved={changed} onCancel={() => setPaying(null)} /> : null}</div>;
             })}
