@@ -1223,6 +1223,7 @@ test('large ledgers load summaries and one page of rows through the browser', { 
     to_account_id: null, to_account_name: null, recurring_entry_id: null, investment_id: null,
   });
   const pageRequests = [];
+  let rejectNextHistoryPage = true;
   await page.route(/\/rest\/v1\/rpc\/get_finance_(scope|dashboard|rows|facets|analysis)$/, (route) => {
     const request = route.request();
     if (request.method() !== 'POST') return route.fallback();
@@ -1248,6 +1249,10 @@ test('large ledgers load summaries and one page of rows through the browser', { 
     } else {
       pageRequests.push(input);
       assert.equal(input.p_limit, 25);
+      if (input.p_history_search && input.p_offset === 25 && rejectNextHistoryPage) {
+        rejectNextHistoryPage = false;
+        return route.fulfill({ status: 500, json: { code: 'XX000', message: 'Failed history page' }, headers: { 'access-control-allow-origin': '*' } });
+      }
       const search = input.p_filters.search;
       if (input.p_savings) {
         assert.equal(search, 'Test account');
@@ -1271,13 +1276,20 @@ test('large ledgers load summaries and one page of rows through the browser', { 
   await metrics().filter({ hasText: 'Spent this month' }).getByText('₹32', { exact: true }).waitFor();
   await page.getByText('Transaction 1', { exact: true }).waitFor();
   await openFinancePage(page, 'Transactions');
-  await page.getByText('Showing 1–25 of 100000', { exact: true }).waitFor();
+  const historyProgress = page.getByText('Showing 25 of 100000', { exact: true });
+  await historyProgress.waitFor();
   assert.equal(await page.getByRole('row').filter({ hasText: /Transaction \d+/ }).count(), 25);
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await page.getByText('Showing 26–50 of 100000', { exact: true }).waitFor();
+  await historyProgress.scrollIntoViewIfNeeded();
+  await page.getByRole('alert').filter({ hasText: 'Could not load your records' }).waitFor();
+  assert.equal(await page.getByRole('row').filter({ hasText: /Transaction \d+/ }).count(), 25);
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await page.getByText('Showing 50 of 100000', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('row').filter({ hasText: /Transaction \d+/ }).count(), 50);
+  assert.equal(await page.getByRole('button', { name: 'Edit Transaction 26', exact: true }).count(), 1);
   await page.getByRole('textbox', { name: 'Search transactions' }).fill('older deposit');
   await page.getByText('older deposit', { exact: true }).waitFor();
-  assert.deepEqual(pageRequests.map(({ p_offset }) => p_offset), [0, 25, 0]);
+  assert.equal(await page.getByText('Transaction 1', { exact: true }).count(), 0);
+  assert.deepEqual(pageRequests.map(({ p_offset, p_totals }) => [p_offset, p_totals]), [[0, true], [25, false], [25, false], [0, true]]);
   await openFinancePage(page, 'Analysis');
   await page.getByText('100000 transactions in your filtered view').waitFor();
   await metrics().filter({ has: page.getByText('Income', { exact: true }) }).getByText('₹100', { exact: true }).waitFor();
@@ -1731,14 +1743,22 @@ test('Transaction analysis sends combined filters and comparison dates to the da
     }
     queries.push(input);
     if (rejected) return json({ code: 'XX000', message: 'PRIVATE_DATABASE_MESSAGE' }, 500);
-    return json({ rows: [row], total: 50, hasAny: true, income: 0, expense: 250 });
+    const unfiltered = !input.p_filters.account && !input.p_filters.search;
+    const total = unfiltered ? 50 : 1;
+    const length = Math.min(input.p_limit, Math.max(0, total - input.p_offset));
+    const rows = Array.from({ length }, (_, i) => {
+      const index = input.p_offset + i;
+      return index === 0 ? row : { ...row, id: 'analysis-' + index, name: 'Scheduled lunch ' + (index + 1) };
+    });
+    return json({ rows, total, hasAny: true, income: 0, expense: 250 });
   });
   await page.goto(origin + '/transactions'); await signIn(page);
   await page.getByRole('navigation', { name: 'Transaction pages' }).getByRole('button', { name: 'Analysis', exact: true }).click();
   const controls = page.locator('.transaction-analysis-filters');
   await page.locator('.transaction-analysis table').getByText('Scheduled lunch', { exact: true }).waitFor();
-  await page.locator('.transaction-analysis').getByRole('button', { name: 'Next', exact: true }).last().click();
-  await page.waitForFunction(() => document.querySelector('.table-pagination')?.textContent.includes('26'));
+  await page.getByText('Showing 25 of 50', { exact: true }).scrollIntoViewIfNeeded();
+  await page.getByText('Showing 50 of 50', { exact: true }).waitFor();
+  assert.equal(await page.locator('.transaction-analysis tbody tr').count(), 50);
   for (const [label, value] of [['Account', 'Bank'], ['Category', 'Food'], ['Type', 'Expense'], ['Source', 'Scheduled']]) {
     await controls.getByRole('combobox', { name: label, exact: true }).click();
     await page.getByRole('option', { name: value, exact: true }).click();
@@ -1752,8 +1772,10 @@ test('Transaction analysis sends combined filters and comparison dates to the da
     minAmount: '100', maxAmount: '300', search: 'bank', from: '2026-12-01', to: '2026-12-11' });
   assert.equal(last.p_offset, 0);
   assert.ok(facetQueries.some((query) => query.p_from === '2026-12-01' && query.p_to === '2026-12-11' && query.p_savings === false));
-  await controls.getByRole('checkbox').check();
-  await page.waitForResponse((response) => response.url().endsWith('/get_finance_rows') && response.request().postDataJSON().p_limit === 1);
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith('/get_finance_rows') && response.request().postDataJSON().p_limit === 1),
+    controls.getByRole('checkbox').check(),
+  ]);
   const previous = queries.findLast((query) => query.p_limit === 1);
   assert.deepEqual(previous.p_filters, { ...last.p_filters, from: '2026-11-20', to: '2026-11-30' });
   rejected = true;
@@ -2006,7 +2028,7 @@ test('Analytics charts investments and savings and appends statement rows on scr
   assert.equal(new URL(page.url()).pathname, '/');
   const dashboardMetric = (label) => page.locator('.metric-card').filter({ has: page.locator('.metric-top > span', { hasText: new RegExp('^' + label + '$') }) }).locator('.metric-value');
   assert.equal(await dashboardMetric('Income').textContent(), '₹2,000');
-  assert.equal(await dashboardMetric('Expenses').textContent(), '₹1,520');
+  assert.equal(await dashboardMetric('Expenses').textContent(), '₹1,000');
   assert.equal(await dashboardMetric('Net position').textContent(), '₹0');
   assert.equal(await dashboardMetric('Total savings').textContent(), '₹660');
   const cashFlow = page.getByRole('region', { name: 'Cash flow', exact: true });

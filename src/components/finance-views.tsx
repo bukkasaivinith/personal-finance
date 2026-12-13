@@ -373,63 +373,33 @@ export function DashboardView({
 
 const transactionPageSize = financePageSize;
 
-function TransactionPagination({ total, page, onPage }: { total: number; page: number; onPage: (page: number) => void }) {
-  if (total <= transactionPageSize) return null;
-  const start = page * transactionPageSize;
-  const end = Math.min(start + transactionPageSize, total);
-  return <div className="table-pagination" aria-label="Transaction pages">
-    <span>Showing {start + 1}–{end} of {total}</span>
-    <div>
-      <button className="secondary-button" type="button" onClick={() => onPage(page - 1)} disabled={page === 0}>Previous</button>
-      <button className="secondary-button" type="button" onClick={() => onPage(page + 1)} disabled={end === total}>Next</button>
-    </div>
-  </div>;
-}
-
-function PagedTransactionTable({
-  transactions,
-  page,
-  onPage,
-  onEdit,
-  onDelete,
-}: {
+function ScrollingTransactionTable({ transactions, total, loadMore, onEdit, onDelete }: {
   transactions: Transaction[];
-  page: number;
-  onPage: (page: number) => void;
+  total?: number;
+  loadMore?: LoadTransactionRows<Transaction>;
   onEdit?: (transaction: Transaction) => void;
   onDelete?: (transaction: Transaction) => void;
 }) {
-  const pageCount = Math.max(1, Math.ceil(transactions.length / transactionPageSize));
-  const safePage = Math.min(page, pageCount - 1);
-  const start = safePage * transactionPageSize;
-  const end = Math.min(start + transactionPageSize, transactions.length);
-  return (
-    <>
-      <TransactionTable transactions={transactions.slice(start, end)} onEdit={onEdit} onDelete={onDelete} />
-      <TransactionPagination total={transactions.length} page={safePage} onPage={onPage} />
-    </>
-  );
+  const { visibleRows, footer } = useScrollingTransactionRows(transactions, total ?? transactions.length, loadMore);
+  return <>
+    <TransactionTable transactions={visibleRows} onEdit={onEdit} onDelete={onDelete} />
+    {footer}
+  </>;
 }
 
-function ReportTransactionPage({ data, error, page, onPage, onEdit, onDelete }: {
+const regularTransactions = (page: FinancePage) => page.rows.filter((row) => row.kind !== 'savings');
+
+function ReportTransactionTable({ data, error, loadMore, onEdit, onDelete }: {
   data?: FinancePage;
   error?: string;
-  page: number;
-  onPage: (page: number) => void;
+  loadMore?: LoadTransactionRows<Transaction>;
   onEdit?: (transaction: Transaction) => void;
   onDelete?: (transaction: Transaction) => void;
 }) {
-  const total = data?.total;
-  const lastPage = total === undefined ? page : Math.max(0, Math.ceil(total / transactionPageSize) - 1);
-  useEffect(() => {
-    if (page > lastPage) onPage(lastPage);
-  }, [lastPage, onPage, page]);
   if (error) return <p className="form-error" role="alert">{error}</p>;
-  if (!data || page > lastPage) return <p className="card-note" role="status">Loading transactions…</p>;
-  return <>
-    <TransactionTable transactions={data.rows.filter((row) => row.kind !== 'savings')} onEdit={onEdit} onDelete={onDelete} />
-    <TransactionPagination total={data.total} page={page} onPage={onPage} />
-  </>;
+  if (!data) return <p className="card-note" role="status">Loading transactions…</p>;
+  return <ScrollingTransactionTable transactions={regularTransactions(data)} total={data.total}
+    loadMore={loadMore} onEdit={onEdit} onDelete={onDelete} />;
 }
 
 function TransactionAnalysis({ transactions, report }: { transactions: Transaction[]; report?: FinanceScopeSummary | null }) {
@@ -442,9 +412,8 @@ function TransactionAnalysis({ transactions, report }: { transactions: Transacti
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [compare, setCompare] = useState(false);
-  const [page, setPage] = useState(0);
   useEffect(() => {
-    const timeout = window.setTimeout(() => { setSearch(searchInput.trim()); setPage(0); }, 200);
+    const timeout = window.setTimeout(() => setSearch(searchInput.trim()), 200);
     return () => window.clearTimeout(timeout);
   }, [searchInput]);
   const { from, to } = range === 'custom' ? { from: customFrom, to: customTo }
@@ -458,15 +427,18 @@ function TransactionAnalysis({ transactions, report }: { transactions: Transacti
   const periodFacets = facets.data?.facets ?? periodEntries;
   const reconciled = useMemo(() => report && !facets.data ? selectedFilters
     : reconcileAnalyticsFilters(periodFacets, selectedFilters), [report, facets.data, periodFacets, selectedFilters]);
-  if (validRange && reconciled !== selectedFilters) { setFilters({ ...selectedFilters, ...reconciled }); setPage(0); }
+  if (validRange && reconciled !== selectedFilters) setFilters({ ...selectedFilters, ...reconciled });
   const filters = useMemo(() => ({ ...selectedFilters, ...reconciled, from, to, search }),
     [selectedFilters, reconciled, from, to, search]);
   const options = useMemo(() => analyticsFilterOptions(periodFacets, filters), [periodFacets, filters]);
   const analysis = useMemo(() => analyzeTransactions(transactions, filters), [transactions, filters]);
   const invalid = analysis.error || (!validRange ? 'Choose both dates in a valid range.' : '');
   const pageRequest = useMemo(() => report && !invalid
-    ? (signal: AbortSignal) => loadFinancePage(filters, page * transactionPageSize, signal)
-    : null, [report, invalid, filters, page]);
+    ? (signal: AbortSignal) => loadFinancePage(filters, 0, signal)
+    : null, [report, invalid, filters]);
+  const loadMore = useMemo(() => report && !invalid
+    ? async (offset: number, signal: AbortSignal) => regularTransactions(await loadFinancePage(filters, offset, signal, { totals: false }))
+    : undefined, [report, invalid, filters]);
   const result = useFinanceReport(pageRequest);
   const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1 || 1);
   const previousRange = useMemo(() => ({
@@ -485,7 +457,7 @@ function TransactionAnalysis({ transactions, report }: { transactions: Transacti
   const matchCount = report ? result.data?.total : analysis.matches.length;
   function reset() {
     setRange('monthly'); setOffset(0); setCustomFrom(monthly.from); setCustomTo(monthly.to);
-    setFilters(emptyTransactionAnalysisFilters); setSearchInput(''); setSearch(''); setCompare(false); setPage(0);
+    setFilters(emptyTransactionAnalysisFilters); setSearchInput(''); setSearch(''); setCompare(false);
   }
   return <div className="transaction-analysis">
     <div className="metrics-grid transaction-analysis-metrics" aria-live="polite">
@@ -495,16 +467,16 @@ function TransactionAnalysis({ transactions, report }: { transactions: Transacti
     </div>
     <section className="surface-card analytics-controls transaction-analysis-filters" aria-labelledby="transaction-filters-title">
       <div className="card-title-row"><h3 id="transaction-filters-title">Filters</h3><button type="button" className="text-button" onClick={reset}>Reset filters</button></div>
-      <FinanceAnalysisControls range={range} onRange={(value) => { setRange(value); setOffset(0); setPage(0); }}
-        offset={offset} onOffset={(value) => { setOffset(value); setPage(0); }} from={from} to={to}
-        customFrom={customFrom} customTo={customTo} onFrom={(value) => { setCustomFrom(value); setPage(0); }}
-        onTo={(value) => { setCustomTo(value); setPage(0); }} search={searchInput} onSearch={setSearchInput}
-        filters={filters} onFilters={(value) => { setFilters({ ...selectedFilters, ...value }); setPage(0); }}
+      <FinanceAnalysisControls range={range} onRange={(value) => { setRange(value); setOffset(0); }}
+        offset={offset} onOffset={setOffset} from={from} to={to}
+        customFrom={customFrom} customTo={customTo} onFrom={setCustomFrom}
+        onTo={setCustomTo} search={searchInput} onSearch={setSearchInput}
+        filters={filters} onFilters={(value) => setFilters({ ...selectedFilters, ...value })}
         options={options} compare={compare} onCompare={setCompare} />
       <div className="transaction-filter-grid">
         {([['minAmount', 'Minimum amount (₹)', 'Any minimum'], ['maxAmount', 'Maximum amount (₹)', 'Any maximum']] as const).map(([key, label, placeholder]) =>
           <label className="transaction-filter-field" key={key}>{label}<RupeeInput placeholder={placeholder} value={selectedFilters[key]}
-            onValueChange={(value) => { setFilters({ ...selectedFilters, [key]: value }); setPage(0); }} /></label>)}
+            onValueChange={(value) => setFilters({ ...selectedFilters, [key]: value })} /></label>)}
       </div>
       {invalid || facets.error || previousResult.error ? <p role="alert" className="form-error">{invalid || facets.error || previousResult.error}</p> : null}
       {previous ? <p className="form-hint">Comparison period · {formatDate(previousRange.from)} – {formatDate(previousRange.to)}</p> : null}
@@ -513,8 +485,8 @@ function TransactionAnalysis({ transactions, report }: { transactions: Transacti
       <div className="card-title-row"><div><h3 id="transaction-matches-title">Matching transactions</h3>
         {!invalid && matchCount !== undefined ? <p>{matchCount} {matchCount === 1 ? 'entry' : 'entries'}</p> : null}</div></div>
       {invalid ? <p className="card-note">Adjust the filters to see matching entries.</p>
-        : report ? <ReportTransactionPage data={result.data} error={result.error} page={page} onPage={setPage} />
-          : <PagedTransactionTable transactions={analysis.matches} page={page} onPage={setPage} />}
+        : report ? <ReportTransactionTable data={result.data} error={result.error} loadMore={loadMore} />
+          : <ScrollingTransactionTable key={JSON.stringify(filters)} transactions={analysis.matches} />}
     </section>
   </div>;
 }
@@ -543,11 +515,13 @@ export function TransactionsView({
   onDeleteTransaction?: (transaction: Transaction) => void;
 }) {
   const [section, setSection] = useState<'history' | 'analysis'>('history');
-  const [page, setPage] = useState(0);
   const analysisOpen = section === 'analysis';
+  const loadHistory = useMemo(() => (offset: number, signal: AbortSignal) =>
+    loadFinancePage({ search: searchQuery, kind: filter }, offset, signal, { historySearch: true, totals: offset === 0 }), [searchQuery, filter]);
   const request = useMemo(() => report && !analysisOpen
-    ? (signal: AbortSignal) => loadFinancePage({ search: searchQuery, kind: filter }, page * transactionPageSize, signal, { historySearch: true })
-    : null, [report, analysisOpen, page, searchQuery, filter]);
+    ? (signal: AbortSignal) => loadHistory(0, signal) : null, [report, analysisOpen, loadHistory]);
+  const loadMore = useMemo(() => async (offset: number, signal: AbortSignal) =>
+    regularTransactions(await loadHistory(offset, signal)), [loadHistory]);
   const result = useFinanceReport(request);
   const emptyLedger = report ? result.data?.hasAny === false : allTransactions.length === 0;
   return (
@@ -586,7 +560,7 @@ export function TransactionsView({
               <Search size={16} />
               <input
                 value={searchQuery}
-                onChange={(event) => { setPage(0); onSearch(event.target.value); }}
+                onChange={(event) => onSearch(event.target.value)}
                 placeholder="Search transactions"
                 aria-label="Search transactions"
               />
@@ -594,7 +568,7 @@ export function TransactionsView({
             <Select
               className="compact-select"
               value={filter}
-              onChange={(event) => { setPage(0); onFilter(event.target.value as 'all' | TransactionKind); }}
+              onChange={(event) => onFilter(event.target.value as 'all' | TransactionKind)}
               aria-label="Filter by type"
             >
               <option value="all">All types</option>
@@ -603,8 +577,8 @@ export function TransactionsView({
               <option value="transfer">{transactionKindLabels.transfer}</option>
             </Select>
           </div>
-          {report ? <ReportTransactionPage data={result.data} error={result.error} page={page} onPage={setPage} onEdit={onEditTransaction} onDelete={onDeleteTransaction} />
-            : <PagedTransactionTable transactions={transactions} page={page} onPage={setPage} onEdit={onEditTransaction} onDelete={onDeleteTransaction} />}
+          {report ? <ReportTransactionTable data={result.data} error={result.error} loadMore={loadMore} onEdit={onEditTransaction} onDelete={onDeleteTransaction} />
+            : <ScrollingTransactionTable key={JSON.stringify([searchQuery, filter])} transactions={transactions} onEdit={onEditTransaction} onDelete={onDeleteTransaction} />}
         </div>
       )}
       </>}
@@ -725,15 +699,13 @@ function statementAccount(transaction: AnalyticsTransaction): string {
   return transaction.toAccountName ? transaction.accountName + ' → ' + transaction.toAccountName : transaction.accountName;
 }
 
-function AnalyticsStatement({ rows, total = rows.length, loadMore }: {
-  rows: AnalyticsTransaction[];
-  total?: number;
-  loadMore?: (offset: number, signal: AbortSignal) => Promise<AnalyticsTransaction[]>;
-}) {
+type LoadTransactionRows<T> = (offset: number, signal: AbortSignal) => Promise<T[]>;
+
+function useScrollingTransactionRows<T>(rows: T[], total: number, loadMore?: LoadTransactionRows<T>) {
   const [visibleCount, setVisibleCount] = useState(transactionPageSize);
-  const [additional, setAdditional] = useState<AnalyticsTransaction[]>([]);
+  const [additional, setAdditional] = useState<T[]>([]);
   const [error, setError] = useState('');
-  const footer = useRef<HTMLParagraphElement>(null);
+  const sentinel = useRef<HTMLParagraphElement>(null);
   const loaded = loadMore ? rows.length + additional.length : rows.length;
   const end = Math.min(visibleCount, loaded);
   const hasMore = end < total;
@@ -744,7 +716,7 @@ function AnalyticsStatement({ rows, total = rows.length, loadMore }: {
     void loadMore(loaded, controller.signal).then((page) => {
       if (controller.signal.aborted) return;
       if (page.length) setAdditional((current) => [...current, ...page]);
-      else setError('The statement changed. Refresh it to load the remaining entries.');
+      else setError('The list changed. Refresh it to load the remaining entries.');
     }).catch((caught: unknown) => {
       if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Could not load transactions.');
     });
@@ -752,7 +724,7 @@ function AnalyticsStatement({ rows, total = rows.length, loadMore }: {
   }, [loadMore, visibleCount, loaded, hasMore, error]);
 
   useEffect(() => {
-    const target = footer.current;
+    const target = sentinel.current;
     if (!target || !hasMore || error || visibleCount > loaded) return;
 
     const observer = new IntersectionObserver(([entry]) => {
@@ -764,13 +736,26 @@ function AnalyticsStatement({ rows, total = rows.length, loadMore }: {
     return () => observer.disconnect();
   }, [end, error, hasMore, loaded, visibleCount]);
 
+  const footer = <>
+    {total > transactionPageSize && <p className="card-note" role="status" ref={sentinel}>Showing {end} of {total}</p>}
+    {error && <div className="card-note"><p role="alert">{error}</p><button type="button" className="secondary-button" onClick={() => setError('')}>Try again</button></div>}
+  </>;
+  return { visibleRows: loadMore ? [...rows, ...additional] : rows.slice(0, end), footer };
+}
+
+function AnalyticsStatement({ rows, total = rows.length, loadMore }: {
+  rows: AnalyticsTransaction[];
+  total?: number;
+  loadMore?: LoadTransactionRows<AnalyticsTransaction>;
+}) {
+  const { visibleRows, footer } = useScrollingTransactionRows(rows, total, loadMore);
   if (!rows.length) return <p className="card-note">No transactions match these filters.</p>;
 
   return <>
     <div className="finance-statement-scroll">
       <table className="finance-analytics-table">
         <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Type</th><th>Account</th><th>Source</th><th>Amount</th></tr></thead>
-        <tbody>{(loadMore ? [...rows, ...additional] : rows.slice(0, end)).map((row) => (
+        <tbody>{visibleRows.map((row) => (
           <tr key={row.id}>
             <td>{formatDate(row.date)}</td><td>{row.name}</td><td>{row.categoryName || '—'}</td><td>{row.kind === 'savings' ? '—' : transactionKindLabels[row.kind]}</td>
             <td>{statementAccount(row)}</td><td>{analyticsSources[row.source]}</td>
@@ -779,8 +764,7 @@ function AnalyticsStatement({ rows, total = rows.length, loadMore }: {
         ))}</tbody>
       </table>
     </div>
-    {total > transactionPageSize ? <p className="card-note" role="status" ref={footer}>Showing {end} of {total}</p> : null}
-    {error ? <div className="card-note"><p role="alert">{error}</p><button type="button" className="secondary-button" onClick={() => setError('')}>Try again</button></div> : null}
+    {footer}
   </>;
 }
 
