@@ -3587,7 +3587,7 @@ test('Whiteboard saves edits and files, restores papers and shows the same canva
 
   await page.goto(origin + '/dashboard');
   await signIn(page);
-  await page.getByRole('link', { name: 'Whiteboard', exact: true }).last().click();
+  await page.locator('.workspace-sidebar').getByRole('link', { name: 'Whiteboard', exact: true }).click();
   await page.waitForURL('**/dashboard/whiteboard');
   await page.getByRole('button', { name: 'New board', exact: true }).click();
   await page.getByLabel('Board name').fill('Weekly planning');

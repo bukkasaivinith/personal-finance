@@ -1,7 +1,7 @@
 
 # Whiteboard
 
-Open Whiteboard from the main Dashboard or the sidebar. Create and edit boards on the website. The installed phone app opens the same canvas with pan and zoom, note details and attachments. It also has its own phone reminder toggle.
+Open Whiteboard from the website sidebar. Create and edit boards on the website. The installed phone app opens the same canvas with pan and zoom, note details and attachments. It also has its own phone reminder toggle.
 
 Drag a paper by its grip or resize it from its lower corner. The same handles accept arrow keys. Scroll toward the right or bottom edge to extend the canvas. Use **Find a paper** to jump to a filtered or sorted result. Pinned papers stay above overlapping papers. Choosing a sort affects the results picker so it preserves your layout.
 

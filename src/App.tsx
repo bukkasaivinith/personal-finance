@@ -323,7 +323,7 @@ export default function App() {
           />
         );
       case 'main-dashboard':
-        return <><div className="heading-actions"><Link className="secondary-button" to={viewPaths.whiteboard}>Whiteboard</Link></div><IpoPendingRepayments key={activeOwnerId} dashboard /></>;
+        return <IpoPendingRepayments key={activeOwnerId} dashboard />;
       case 'whiteboard':
         return activeOwnerId && <Whiteboard key={activeOwnerId} owner={activeOwnerId} readOnly={isFinancePhoneApp} />;
       case 'transactions':
