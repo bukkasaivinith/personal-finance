@@ -27,9 +27,11 @@ import {
   type Transaction,
 } from '@/lib/finance';
 import { athleteActivitiesPath, athleteTabPath, habitNavigation, pageCopy, readAthleteTab, sidebarNavigation, viewPaths, workspaceNavigation, type View } from '@/lib/navigation';
+import { isFinancePhoneApp } from '@/lib/phone-runtime';
 import { useFinanceData } from '@/lib/use-finance-data';
 import { transactionAnalysisRange } from '@/lib/transaction-analysis';
 
+const Whiteboard = lazy(() => import('@/components/whiteboard').then((module) => ({ default: module.Whiteboard })));
 const RecurringView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.RecurringView })));
 const SettingsView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.SettingsView })));
 const SavingsView = lazy(() => import('@/components/savings-view').then((module) => ({ default: module.SavingsView })));
@@ -66,6 +68,7 @@ export default function App() {
   const matches = useMatches();
   const currentRoute = matches[matches.length - 1];
   const activeView = currentRoute.id as View;
+  const isWhiteboard = activeView === 'whiteboard';
   const isIpoApplicationPage = activeView === 'ipo-portfolio';
   const isIpoDemats = activeView === 'ipo-demats';
   const isIpoSummary = activeView === 'ipo-repayments' || activeView === 'ipo-friend-balances';
@@ -74,7 +77,7 @@ export default function App() {
   const isAthletePage = activeView === 'athlete' || activeView === 'athlete-activity';
   const isFinancePage = activeView === 'split-detail' || workspaceNavigation.some((item) => item.id === activeView);
   const isHabitPage = habitNavigation.some((item) => item.id === activeView);
-  const needsForms = !isHabitPage && !isAthletePage && activeView !== 'savings' && !isIpoDemats && !isIpoSummary && activeView !== 'main-dashboard';
+  const needsForms = !isWhiteboard && !isHabitPage && !isAthletePage && activeView !== 'savings' && !isIpoDemats && !isIpoSummary && activeView !== 'main-dashboard';
   const { data: financeData, loadError, refresh, invalidate } = useFinanceData(needsForms ? activeOwnerId : null, scope);
   const data = financeData ?? emptyFinance;
   const { accounts, transactions, categories, standardTypes, recurringEntries, investments, investmentTypes } = data;
@@ -151,7 +154,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!activeOwnerId || isHabitPage || activeView === 'main-dashboard' || (needsForms && !financeData) || recurringChecked) return;
+    if (!activeOwnerId || isWhiteboard || isHabitPage || activeView === 'main-dashboard' || (needsForms && !financeData) || recurringChecked) return;
     setRecurringChecked(true);
     void processDueRecurringEntries()
       .then(async (generated) => {
@@ -163,7 +166,7 @@ export default function App() {
         // A recurring rule is optional. The Recurring page gives the user a
         // visible retry button if processing is temporarily unavailable.
       });
-  }, [activeOwnerId, activeView, financeData, needsForms, recurringChecked, isHabitPage, refresh]);
+  }, [activeOwnerId, activeView, financeData, needsForms, recurringChecked, isHabitPage, isWhiteboard, refresh]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -320,7 +323,9 @@ export default function App() {
           />
         );
       case 'main-dashboard':
-        return <IpoPendingRepayments key={activeOwnerId} dashboard />;
+        return <><div className="heading-actions"><Link className="secondary-button" to={viewPaths.whiteboard}>Whiteboard</Link></div><IpoPendingRepayments key={activeOwnerId} dashboard /></>;
+      case 'whiteboard':
+        return activeOwnerId && <Whiteboard key={activeOwnerId} owner={activeOwnerId} readOnly={isFinancePhoneApp} />;
       case 'transactions':
         return (
           <TransactionsView
@@ -515,7 +520,7 @@ export default function App() {
             <div className="eyebrow">{pageCopy[activeView].eyebrow}</div>
             <h1>{pageCopy[activeView].title}</h1>
           </div>
-          {activeView !== 'transactions' && activeView !== 'splits' && activeView !== 'split-detail' && activeView !== 'pending' && activeView !== 'main-dashboard' && !isHabitPage && !isAthletePage && !isIpoSummary && activeView !== 'savings' ? (
+          {activeView !== 'transactions' && activeView !== 'splits' && activeView !== 'split-detail' && activeView !== 'pending' && activeView !== 'main-dashboard' && !isWhiteboard && !isHabitPage && !isAthletePage && !isIpoSummary && activeView !== 'savings' ? (
             <div className="top-actions">
               <button className={`primary-button header-action${isIpoApplicationPage ? ' ipo-header-action' : ''}`} type="button"
                 aria-label={activeView === 'settings' ? 'Add transaction' : undefined}

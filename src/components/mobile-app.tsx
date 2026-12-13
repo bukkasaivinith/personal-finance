@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Activity, ArrowDownLeft, ArrowLeft, ArrowLeftRight, ArrowUpRight, ChartNoAxesCombined, Check, ChevronRight, Eye, EyeOff, Filter, History, Home, LayoutGrid, List, ListChecks, LogOut, Users, Wallet } from 'lucide-react';
+import { Activity, ArrowDownLeft, ArrowLeft, ArrowLeftRight, ArrowUpRight, ChartNoAxesCombined, Check, ChevronRight, Eye, EyeOff, Filter, History, Home, LayoutGrid, List, ListChecks, LogOut, StickyNote, Users, Wallet } from 'lucide-react';
 import { DatePicker } from '@/components/date-picker';
 import { TimePicker } from '@/components/time-picker';
+const Whiteboard = lazy(() => import('@/components/whiteboard').then((module) => ({ default: module.Whiteboard })));
 const SplitPage = lazy(() => import('@/components/split-view').then((module) => ({ default: module.SplitPage })));
 import { RupeeInput } from '@/components/rupee-input';
 import { Select } from '@/components/select';
@@ -27,6 +28,7 @@ const transactionChoices = [
 
 const phoneTabs = [
   { view: 'entry', label: 'Personal Finance', icon: Wallet },
+  { view: 'whiteboard', label: 'Whiteboard', icon: StickyNote },
   { view: 'investments', label: 'Investments', icon: ChartNoAxesCombined, href: viewPaths.investments + '?entry=new', action: 'Add investment' },
   { view: 'habits', label: 'Habits', icon: ListChecks, href: viewPaths['habit-updates'], action: 'Log habits' },
   { view: 'athlete', label: 'Athlete Hub', icon: Activity, href: viewPaths.athlete + '?entry=new', action: 'Add activity' },
@@ -324,6 +326,8 @@ export function MobileApp() {
               await finance.refresh();
             }} /></Suspense>
           : <p className="card-note" role="status">Loading split bills…</p>)}
+
+      {view === 'whiteboard' && owner && <Suspense fallback={<p role="status">Loading Whiteboard…</p>}><Whiteboard owner={owner} key={owner} readOnly /></Suspense>}
 
       {view === 'balances' && owner ? <BalanceScreen owner={owner} onAccount={(id) => { resetEntry(id); open('entry'); }} /> : null}
 

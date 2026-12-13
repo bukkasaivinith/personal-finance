@@ -1,5 +1,6 @@
 import { clearFinanceTabSession, createPasswordCheckClient, supabase } from '@/lib/supabase';
 import { publicApiError } from '@/lib/public-api-error';
+import { isFinancePhoneApp } from '@/lib/phone-runtime';
 import { endFinanceSession } from '@/lib/session-api';
 import { browserSessionId } from '@/lib/session-identity';
 import { FunctionsHttpError } from '@supabase/supabase-js';
@@ -236,6 +237,10 @@ export async function closeFinanceSession(scope: 'local' | 'global' = 'local'): 
 }
 
 export async function signOut(): Promise<void> {
+  if (isFinancePhoneApp) {
+    const { disableBoardPush } = await import('@/lib/whiteboard-push');
+    await disableBoardPush().catch(() => {});
+  }
   await recordAuthenticatedActivity('signed_out');
   try {
     await endFinanceSession();

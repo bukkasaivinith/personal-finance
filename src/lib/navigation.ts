@@ -12,6 +12,7 @@ import {
   Plus,
   PiggyBank,
   Tags,
+  StickyNote,
   Trophy,
   Users,
   Wallet,
@@ -20,6 +21,7 @@ import {
 
 export const viewPaths = {
   'main-dashboard': '/dashboard',
+  whiteboard: '/dashboard/whiteboard',
   overview: '/',
   transactions: '/transactions',
   splits: '/transactions/splits',
@@ -111,6 +113,7 @@ type SidebarItem = NavItem & { mobileLabel?: string; submenu?: { id: string; pag
 
 export const sidebarNavigation: SidebarItem[] = [
   { id: 'main-dashboard', label: 'Dashboard', icon: Home },
+  { id: 'whiteboard', label: 'Whiteboard', icon: StickyNote },
   { id: 'overview', label: 'Personal Financing', icon: Wallet, submenu: { id: 'finance-navigation', pages: workspaceNavigation } },
   { id: 'investments', label: 'Investments', icon: ChartNoAxesCombined, submenu: { id: 'investment-navigation', pages: investmentNavigation } },
   { id: 'athlete', label: 'Athlete Hub', icon: Activity, submenu: {
@@ -122,6 +125,7 @@ export const sidebarNavigation: SidebarItem[] = [
 
 export const pageCopy: Record<View, { title: string; eyebrow: string }> = {
   'main-dashboard': { title: 'Dashboard', eyebrow: todayLabel },
+  whiteboard: { title: 'Whiteboard', eyebrow: 'Dashboard' },
   overview: { title: 'Dashboard', eyebrow: todayLabel },
   transactions: { title: 'Transactions', eyebrow: 'Income, expenses and transfers' },
   splits: { title: 'Split bills', eyebrow: 'Shared expenses and repayments' },

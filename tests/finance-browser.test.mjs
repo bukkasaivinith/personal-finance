@@ -26,7 +26,7 @@ const transaction = {
   investment_id: null, transaction_source: 'manual', visible_transfer_direction: null,
 };
 
-async function startFixture(t, mapKey = '') {
+async function startFixture(t, mapKey = '', browserArgs = []) {
   process.env.VITE_SUPABASE_URL = api;
   process.env.VITE_SUPABASE_ANON_KEY = 'sb_publishable_test_value';
   process.env.VITE_MAPTILER_KEY = mapKey;
@@ -70,7 +70,7 @@ async function startFixture(t, mapKey = '') {
   const browser = await chromium.launch({
     channel: process.env.FINANCE_TEST_BROWSER ?? 'chrome',
     headless: true,
-    args: ['--disable-background-networking'],
+    args: ['--disable-background-networking', ...browserArgs],
   });
   t.after(() => browser.close());
   return { browser, origin: 'http://127.0.0.1:' + server.address().port };
@@ -1023,7 +1023,7 @@ test('the installed phone app opens entry first, saves a transaction, and restor
   assert.equal(await page.getByRole('button', { name: 'Access codes' }).count(), 0);
   assert.equal(balanceReads, 0);
   assert.deepEqual(await page.getByRole('navigation', { name: 'Phone app' }).getByRole('button').allTextContents(),
-    ['Personal Finance', 'Investments', 'Habits', 'Athlete Hub']);
+    ['Personal Finance', 'Whiteboard', 'Investments', 'Habits', 'Athlete Hub']);
   assert.equal(await page.getByRole('button', { name: 'Expense', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('button', { name: 'View balances' }).click();
   await page.getByText('₹1,070', { exact: true }).waitFor();
@@ -3524,4 +3524,110 @@ test('Habit Tracker creates private habits, autosaves updates, preserves archive
   const notCompleted = simpleHabit.getByRole('button', { name: 'Not completed', exact: true });
   await notCompleted.waitFor();
   assert.equal(await notCompleted.getAttribute('aria-pressed'), 'true');
+});
+
+
+test('Whiteboard saves edits and files, restores papers and shows the same canvas on the phone', { timeout: 120000 }, async (t) => {
+  const { browser, origin } = await startFixture(t, '', ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']);
+  const { page } = await newPage(browser);
+  const tables = { whiteboards: [], whiteboard_notes: [], whiteboard_files: [] };
+  let reject = false;
+  await page.route((url) => url.origin === api && Object.hasOwn(tables, url.pathname.split('/').at(-1)), async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const table = url.pathname.split('/').at(-1);
+    const rows = tables[table];
+    const reply = (json, status = 200) => route.fulfill({ status, json, headers: { 'access-control-allow-origin': '*' } });
+    if (request.method() === 'POST') {
+      const payload = request.postDataJSON();
+      assert.equal(payload.user_id, fixtureId);
+      const row = {
+        id: crypto.randomUUID(), created_at: new Date().toISOString(), trashed_at: null,
+        ...(table === 'whiteboards' && { sections: ['Today', 'To do', 'Important', 'Personal notes'] }),
+        ...(table === 'whiteboard_notes' && { title: '', body: '', checklist: [], version: crypto.randomUUID(),
+          width: 300, height: 230, priority: 0, section: '', pinned: false, due_date: null, due_time: null, reminder_at: null }),
+        ...payload,
+      };
+      rows.push(row);
+      return reply(row, 201);
+    }
+    assert.equal(url.searchParams.get('user_id'), 'eq.' + fixtureId);
+    const match = rows.filter((row) => [...url.searchParams].every(([field, value]) => !value.startsWith('eq.') || String(row[field]) === value.slice(3)));
+    if (request.method() === 'PATCH') {
+      if (reject) return reply({ code: '42501', message: 'Rejected' }, 403);
+      assert.equal(match.length, 1);
+      Object.assign(match[0], request.postDataJSON());
+      return reply(match[0]);
+    }
+    if (request.headers().accept.includes('vnd.pgrst.object')) return reply(match[0] ?? null);
+    return reply(match);
+  });
+
+  await page.goto(origin + '/dashboard');
+  await signIn(page);
+  await page.getByRole('link', { name: 'Whiteboard', exact: true }).last().click();
+  await page.waitForURL('**/dashboard/whiteboard');
+  await page.getByRole('button', { name: 'New board', exact: true }).click();
+  await page.getByLabel('Board name').fill('Weekly planning');
+  await page.getByLabel('Board style').selectOption('softboard');
+  await page.getByRole('button', { name: 'Create board', exact: true }).click();
+  await page.getByRole('region', { name: 'Weekly planning board canvas' }).waitFor();
+  await page.getByRole('button', { name: 'Add paper', exact: true }).click();
+  await page.getByLabel('Content', { exact: true }).selectOption('checklist');
+  await page.getByRole('button', { name: 'blue shade 2', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Add paper', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit note' });
+  reject = true;
+  await dialog.getByLabel('Title (optional)').fill('Trip plan');
+  await dialog.getByRole('alert').waitFor();
+  assert.equal(tables.whiteboard_notes[0].title, '');
+  reject = false;
+  await dialog.getByRole('button', { name: 'Retry save' }).click();
+  await dialog.getByRole('status').filter({ hasText: 'Saved' }).waitFor();
+  await dialog.getByLabel('Note', { exact: true }).fill('**Tickets** and https://example.com');
+  await dialog.getByRole('button', { name: 'Add task', exact: true }).click();
+  await dialog.getByRole('textbox', { name: 'Task', exact: true }).fill('Book tickets');
+  await dialog.getByRole('button', { name: 'Subtask', exact: true }).click();
+  await dialog.getByRole('textbox', { name: 'Subtask', exact: true }).fill('Compare fares');
+  await dialog.getByRole('checkbox', { name: 'Complete Book tickets' }).check();
+  await dialog.getByRole('button', { name: 'Add task', exact: true }).click();
+  await dialog.getByRole('textbox', { name: 'Task', exact: true }).first().fill('Pack bags');
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'trip.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-test') });
+  await dialog.getByRole('button', { name: 'trip.pdf', exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Record voice note', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Stop recording', exact: true }).click();
+  await dialog.getByRole('button', { name: /^Voice note\./ }).waitFor();
+  assert.ok(tables.whiteboard_files.some(({ mime, content_base64 }) => mime.startsWith('audio/') && content_base64.length > 4));
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.reload();
+  const paper = page.locator('.wb-paper');
+  await paper.getByRole('button', { name: 'Trip plan', exact: true }).waitFor();
+  assert.equal(await paper.locator('.wb-task').first().innerText(), 'Pack bags');
+  assert.equal(await paper.locator('.wb-task.done').count(), 2);
+  assert.equal(await paper.locator('b').innerText(), 'Tickets');
+  assert.equal(await paper.getByRole('link').getAttribute('href'), 'https://example.com');
+  await page.getByRole('button', { name: 'Move Trip plan', exact: true }).press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('.wb-paper')?.style.left === '45px');
+  await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  await page.getByRole('button', { name: 'Move Trip plan to Trash', exact: true }).click();
+  await paper.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Trash', exact: true }).click();
+  await page.getByRole('button', { name: 'Restore paper', exact: true }).click();
+  await page.getByRole('button', { name: 'Trash', exact: true }).click();
+  await paper.waitFor();
+  assert.equal(tables.whiteboard_notes[0].trashed_at, null);
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'whiteboard-desktop.png'), fullPage: true });
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(origin + '/mobile?view=whiteboard&board=' + tables.whiteboards[0].id);
+  await paper.getByRole('button', { name: 'Trip plan', exact: true }).waitFor();
+  if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'whiteboard-phone.png'), fullPage: true });
+  await paper.getByRole('button', { name: 'Trip plan', exact: true }).click();
+  const viewer = page.getByRole('dialog', { name: 'Trip plan' });
+  await viewer.getByRole('button', { name: 'trip.pdf', exact: true }).click();
+  await viewer.getByRole('link', { name: 'Download trip.pdf', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Add paper', exact: true }).count(), 0);
+  assert.equal(await viewer.getByRole('checkbox').first().isDisabled(), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });

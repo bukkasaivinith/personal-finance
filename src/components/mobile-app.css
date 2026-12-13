@@ -135,7 +135,7 @@
   right: 0;
   bottom: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 7px max(calc((100% - 568px) / 2), 8px) calc(7px + env(safe-area-inset-bottom, 0));
   border-top: 1px solid var(--line);
   background: var(--panel);
@@ -161,6 +161,6 @@
 @media (max-width: 360px) {
   .phone-content { padding-inline: 12px; }
   .phone-entry-form { padding: 12px; }
-  .phone-tabbar button { font-size: 10px; }
+  .phone-tabbar button { font-size: 9px; min-width: 0; }
 }
 .phone-split-links { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }

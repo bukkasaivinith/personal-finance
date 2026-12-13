@@ -10,3 +10,28 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(fetch(request, { cache: 'no-store' }));
   }
 });
+
+
+self.addEventListener('push', (event) => {
+  let tag;
+  try { tag = event.data?.json()?.tag; } catch { tag = undefined; }
+  event.waitUntil(self.registration.showNotification('Whiteboard reminder', {
+    body: 'Open Whiteboard to see your reminder.',
+    icon: '/icon-192.png',
+    tag: typeof tag === 'string' ? tag : 'whiteboard-reminder',
+    vibrate: [180, 100, 180],
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL('/mobile?view=whiteboard', self.location.origin).href;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
+    const client = clients.find((item) => new URL(item.url).pathname === '/mobile');
+    if (client) {
+      await client.navigate(url);
+      return client.focus();
+    }
+    return self.clients.openWindow(url);
+  }));
+});

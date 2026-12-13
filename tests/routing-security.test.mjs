@@ -17,7 +17,7 @@ const { viewPaths, financePageRoutes, mobilePath, browserConfig, publicApiError,
 
 test('the route map covers every page with a distinct exact URL', () => {
   assert.deepEqual(viewPaths, {
-    'main-dashboard': '/dashboard',
+    'main-dashboard': '/dashboard', whiteboard: '/dashboard/whiteboard',
     overview: '/', transactions: '/transactions', splits: '/transactions/splits', 'split-detail': '/transactions/splits/:billId',
     pending: '/pending-transactions', accounts: '/accounts', savings: '/savings',
     analytics: '/analytics', recurring: '/recurring', investments: '/investments',
@@ -78,7 +78,7 @@ test('the hosting fallback serves page requests and excludes APIs and static fil
   assert.match(headers['Content-Security-Policy'], /script-src 'self' 'wasm-unsafe-eval'/);
   assert.equal(headers['Referrer-Policy'], 'no-referrer');
   assert.equal(headers['X-Content-Type-Options'], 'nosniff');
-  assert.match(headers['Permissions-Policy'], /microphone=\(\)/);
+  assert.match(headers['Permissions-Policy'], /microphone=\(self\)/);
 });
 
 test('the service worker leaves external requests alone and bypasses caches for origin API reads', async () => {
@@ -94,4 +94,29 @@ test('the service worker leaves external requests alone and bypasses caches for 
   request('https://finance.invalid/assets/app.js');
   request('https://finance.invalid/api/records');
   assert.deepEqual(reads, ['no-store']);
+});
+
+
+test('Whiteboard push notifications request vibration and keep note contents off the lock screen', async () => {
+  const events = new Map();
+  const calls = [];
+  vm.runInNewContext(await readFile('public/sw.js', 'utf8'), {
+    self: {
+      addEventListener: (name, handler) => events.set(name, handler),
+      location: { origin: 'https://finance.invalid' },
+      registration: { showNotification: async (...args) => calls.push(args) },
+      clients: { matchAll: async () => [], openWindow: async (url) => calls.push(url) },
+    },
+    URL,
+  });
+  let pending;
+  const waitUntil = (promise) => { pending = promise; };
+  events.get('push')({ data: { json: () => ({ title: 'Private note', tag: 'whiteboard-event' }) }, waitUntil });
+  await pending;
+  assert.equal(calls[0][0], 'Whiteboard reminder');
+  assert.equal(calls[0][1].body, 'Open Whiteboard to see your reminder.');
+  assert.deepEqual(Array.from(calls[0][1].vibrate), [180, 100, 180]);
+  events.get('notificationclick')({ notification: { close() {} }, waitUntil });
+  await pending;
+  assert.equal(calls[1], 'https://finance.invalid/mobile?view=whiteboard');
 });
