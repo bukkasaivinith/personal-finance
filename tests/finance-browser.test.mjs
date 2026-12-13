@@ -3554,6 +3554,7 @@ test('Whiteboard saves edits and files, restores papers and shows the same canva
   const { page } = await newPage(browser);
   const tables = { whiteboards: [], whiteboard_notes: [], whiteboard_files: [] };
   let reject = false;
+  let missingDeletePermission = true;
   await page.route((url) => url.origin === api && Object.hasOwn(tables, url.pathname.split('/').at(-1)), async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -3583,6 +3584,7 @@ test('Whiteboard saves edits and files, restores papers and shows the same canva
     }
     if (request.method() === 'DELETE') {
       assert.equal(table, 'whiteboards');
+      if (missingDeletePermission) return reply({ code: '42501', message: 'permission denied for table whiteboards' }, 403);
       if (reject) return reply([]);
       assert.equal(match.length, 1);
       assert.ok(match[0].trashed_at);
@@ -3669,8 +3671,12 @@ test('Whiteboard saves edits and files, restores papers and shows the same canva
   await deleteButton.click();
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(tables.whiteboards.length, 1);
-  reject = true;
   await deleteButton.click();
+  await confirmation.getByRole('button', { name: 'Delete permanently', exact: true }).click();
+  await confirmation.getByRole('alert').getByText(/needs the Whiteboard Trash database migration/).waitFor();
+  assert.equal(tables.whiteboards.length, 1);
+  missingDeletePermission = false;
+  reject = true;
   await confirmation.getByRole('button', { name: 'Delete permanently', exact: true }).click();
   await confirmation.getByRole('alert').waitFor();
   assert.equal(tables.whiteboards.length, 1);

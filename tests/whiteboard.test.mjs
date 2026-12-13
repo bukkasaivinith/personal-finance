@@ -9,7 +9,7 @@ test('boards, notes and attachments are owner-scoped and only the reminder worke
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY); GRANT USAGE ON SCHEMA auth TO authenticated; CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.owner', true), '')::uuid $$");
-  for (const file of ['20261214120000_whiteboard.sql', '20261214121000_whiteboard_reminders.sql', '20261214122000_delete_trashed_whiteboards.sql']) {
+  for (const file of ['20261214120000_whiteboard.sql', '20261214121000_whiteboard_reminders.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'));
   }
 
@@ -55,6 +55,10 @@ test('boards, notes and attachments are owner-scoped and only the reminder worke
     [claims[0].note_id, claims[0].device_id, claims[0].due_at]);
   await login(owner);
   const removeBoard = () => db.query('DELETE FROM public.whiteboards WHERE id = $1 RETURNING id', [board.id]);
+  await assert.rejects(removeBoard(), { code: '42501', message: /permission denied for table whiteboards/ });
+  await db.exec('RESET ROLE');
+  await db.exec(await readFile(new URL('../supabase/migrations/20261214122000_delete_trashed_whiteboards.sql', import.meta.url), 'utf8'));
+  await login(owner);
   assert.equal((await removeBoard()).rows.length, 0, 'live boards cannot be deleted');
   await db.query('UPDATE public.whiteboards SET trashed_at = now() WHERE id = $1', [board.id]);
   await login(other);

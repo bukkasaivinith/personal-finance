@@ -48,9 +48,12 @@ export async function saveBoard(owner: string, fields: Pick<Board, 'name' | 'sty
 
 export async function deleteTrashedBoard(owner: string, board: Board) {
   if (!board.trashed_at) throw new Error('Move the board to Trash before deleting it.');
-  checked(await supabase.from('whiteboards').delete().eq('user_id', owner).eq('id', board.id)
-    .eq('trashed_at', board.trashed_at).select('id').maybeSingle(),
-  'Could not delete the board. It may have been restored or deleted elsewhere. Reload Whiteboard and try again.');
+  const result = await supabase.from('whiteboards').delete().eq('user_id', owner).eq('id', board.id)
+    .eq('trashed_at', board.trashed_at).select('id').maybeSingle();
+  if (result.error?.code === '42501' && /permission denied for table (?:public\.)?whiteboards\b/i.test(result.error.message)) {
+    throw new Error('Permanent deletion needs the Whiteboard Trash database migration. Apply it in Supabase and try again.');
+  }
+  checked(result, 'Could not delete the board. It may have been restored or deleted elsewhere. Reload Whiteboard and try again.');
 }
 
 export async function addNote(owner: string, note: Pick<Note, 'board_id' | 'kind' | 'paper' | 'color' | 'x' | 'y'>) {
