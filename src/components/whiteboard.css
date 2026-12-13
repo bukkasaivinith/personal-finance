@@ -18,10 +18,39 @@
   background-color: #fafcfc; background-image: radial-gradient(#c7d4d6 1px, transparent 1px); background-size: 21px 21px;
 }
 .wb-viewport.softboard, .wb-board-tile.softboard {
-  background-color: #d2ab82;
-  background-image: radial-gradient(ellipse at 22% 40%, #af815540 12%, transparent 38%), radial-gradient(ellipse at 64% 87%, #73422224 12%, transparent 42%), radial-gradient(ellipse at 60% 20%, #f2d0a170 12%, transparent 40%);
-  background-size: 13px 15px, 19px 13px, 23px 21px;
-  border-color: #ae8a65;
+  background-color: #c59662;
+  background-image: linear-gradient(135deg, #fff6d526, #502a171a), url('/softboard-cork.jpg');
+  background-size: cover, 560px 560px;
+  border-color: #8b5a36;
+}
+.wb-viewport.softboard {
+  border: clamp(9px, 1.3vw, 17px) solid #92623d;
+  border-block-start-color: #aa7850;
+  border-block-end-color: #6e452c;
+  border-inline-start-color: #875837;
+  border-inline-end-color: #9b6944;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px #462610b3, inset 2px 3px 10px #48270e59,
+    0 0 0 1px #65432c, 0 2px 0 1px #c4986d, 0 9px 19px #32211328;
+}
+.wb-viewport.softboard .wb-paper {
+  background-image: linear-gradient(155deg, #fff9, transparent 32%, #4834220d);
+  border-color: #4732193d;
+  border-radius: 2px 3px 7px 3px;
+  box-shadow: inset 0 1px #fff9, 1px 3px 5px #311a1230, 3px 8px 12px #33190f38;
+}
+.wb-viewport.softboard .wb-paper::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-block-start: -7px;
+  inset-inline-start: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 33% 23%, #ffead5 0%, #cb705a 23%, #993d34 55%, #5e2722 96%);
+  box-shadow: 1px 2px 1px #31110c85, 3px 4px 4px #46251942;
+  pointer-events: none;
 }
 .wb-extent { position: relative; overflow: hidden; }
 .wb-canvas { position: absolute; transform-origin: top left; }
@@ -52,6 +81,14 @@
 .wb-note-text a { text-decoration: underline; color: #244d3d; }
 .wb-board-library { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 14px; }
 .wb-board-tile { display: grid; gap: 9px; min-height: 128px; align-content: center; text-align: start; padding: 20px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); }
+.wb-board-tile.softboard {
+  background-image: linear-gradient(110deg, #fff2d4e5, #fff2d4a8 75%, #fff2d474), url('/softboard-cork.jpg');
+  border: 6px solid #986742;
+  border-block-end-color: #6e452c;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px #64402688, 0 3px 8px #32211325;
+  color: #302016;
+}
 .wb-board-tile strong { font-size: 18px; overflow-wrap: anywhere; }
 .wb-board-trash { padding: 16px; }
 .wb-dialog { width: min(690px, calc(100vw - 24px)); max-height: 90dvh; padding: clamp(14px, 4vw, 28px); border: 1px solid var(--line); border-radius: 16px; background: #fdfefa; color: var(--ink); }
