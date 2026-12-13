@@ -71,7 +71,7 @@ export function SignInForm({ notice, onForgot, onCreateAccount }: { notice: stri
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="auth-button" type="submit" disabled={loading}>{loading ? <><Loader2 size={18} className="auth-spin" /> Signing in</> : <>Sign in <ArrowRight size={18} /></>}</button>
     </form>
-    <div className="auth-center"><button type="button" className="auth-link" onClick={onCreateAccount} disabled={loading}>Create account</button></div>
+    <div className="auth-center"><button type="button" className="auth-link" onClick={onCreateAccount} disabled title="Account creation is temporarily unavailable">Create account</button></div>
     <Footer />
   </AuthShell>;
 }
