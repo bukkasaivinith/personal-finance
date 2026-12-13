@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Bell, Grip, Maximize2, Pencil, Pin, Plus, StickyNote, Trash2 } from 'lucide-react';
-import { loadBoards, loadNotes, addNote, saveBoard, saveNote, type Board, type Note, type NoteChanges } from '@/lib/whiteboard-api';
+import { loadBoards, loadNotes, addNote, saveBoard, saveNote, deleteTrashedBoard, type Board, type Note, type NoteChanges } from '@/lib/whiteboard-api';
 import { viewPaths } from '@/lib/navigation';
 import { formatDate, formatTime } from '@/lib/finance';
 import { NoteColors, NoteDialog, NoteText, WhiteboardDialog } from './whiteboard-note';
@@ -171,6 +171,7 @@ export function Whiteboard({ owner, readOnly = false }: { owner: string; readOnl
   const [form, setForm] = useState<'board' | 'settings' | 'note'>();
   const [opened, setOpened] = useState<Note>();
   const [trash, setTrash] = useState(false);
+  const [deletingBoard, setDeletingBoard] = useState<Board>();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [section, setSection] = useState('');
@@ -283,7 +284,7 @@ export function Whiteboard({ owner, readOnly = false }: { owner: string; readOnl
       {!!undo && <button className="text-button" type="button" disabled={busy} onClick={() => void mutate(undo)}>Undo last action</button>}
       {readOnly && <PhoneReminders owner={owner} />}
     </div>
-    {(boardError || noteError || problem) && <p role="alert" className="form-error">{boardError || noteError || problem} <button className="text-button" onClick={() => { setProblem(''); setRevision((value) => value + 1); }}>Reload board</button></p>}
+    {(boardError || noteError || (!deletingBoard && problem)) && <p role="alert" className="form-error">{boardError || noteError || problem} <button className="text-button" onClick={() => { setProblem(''); setRevision((value) => value + 1); }}>Reload board</button></p>}
     {!boards && !boardError && <p role="status">Loading your boards…</p>}
     {trash && !readOnly && <section className="surface-card wb-board-trash">
       <h2>Trash</h2>
@@ -291,7 +292,10 @@ export function Whiteboard({ owner, readOnly = false }: { owner: string; readOnl
       {boards?.filter((entry) => entry.trashed_at).map((entry) => <div className="wb-row" key={entry.id}>
         <span>{entry.name} · Board</span><button type="button" className="text-button" disabled={busy} onClick={() => void mutate(async () => {
           replaceBoard(await saveBoard(owner, { name: entry.name, style: entry.style, trashed_at: null }, entry.id));
-        })}>Restore board</button>
+        })}>Restore board</button><button className="text-button danger" type="button" disabled={busy} onClick={() => {
+          setProblem('');
+          setDeletingBoard(entry);
+        }}>Delete permanently</button>
       </div>)}
       {boardNotes.filter((note) => note.trashed_at).map((note) => <div className="wb-row" key={note.id}>
         <span>{note.title || 'Untitled note'}</span><button type="button" className="text-button" disabled={busy} onClick={() => update(note, { trashed_at: null })}>Restore paper</button>
@@ -361,5 +365,22 @@ export function Whiteboard({ owner, readOnly = false }: { owner: string; readOnl
     }} />}
     {opened && board && <NoteDialog key={opened.id} owner={owner} note={opened} board={board} readOnly={readOnly}
       close={() => setOpened(undefined)} onSaved={(saved) => { replaceNote(saved); setUndo(undefined); }} />}
+    {!readOnly && deletingBoard && <WhiteboardDialog title="Delete board permanently?" close={() => {
+      if (!busy) { setProblem(''); setDeletingBoard(undefined); }
+    }}>
+      <p>This permanently deletes <strong>{deletingBoard.name}</strong> and all its notes, attachments, and reminders. You cannot undo this.</p>
+      {problem && <p className="form-error" role="alert">{problem}</p>}
+      <footer>
+        <button className="secondary-button" type="button" disabled={busy} onClick={() => {
+          setProblem('');
+          setDeletingBoard(undefined);
+        }}>Cancel</button>
+        <button className="secondary-button danger" type="button" disabled={busy} onClick={() => void mutate(async () => {
+          await deleteTrashedBoard(owner, deletingBoard);
+          setBoards((current) => current?.filter((entry) => entry.id !== deletingBoard.id));
+          setDeletingBoard(undefined);
+        })}>{busy ? 'Deleting…' : 'Delete permanently'}</button>
+      </footer>
+    </WhiteboardDialog>}
   </section>;
 }

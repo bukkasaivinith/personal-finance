@@ -3581,6 +3581,14 @@ test('Whiteboard saves edits and files, restores papers and shows the same canva
       Object.assign(match[0], request.postDataJSON());
       return reply(match[0]);
     }
+    if (request.method() === 'DELETE') {
+      assert.equal(table, 'whiteboards');
+      if (reject) return reply([]);
+      assert.equal(match.length, 1);
+      assert.ok(match[0].trashed_at);
+      rows.splice(rows.indexOf(match[0]), 1);
+      return reply([{ id: match[0].id }]);
+    }
     if (request.headers().accept.includes('vnd.pgrst.object')) return reply(match[0] ?? null);
     return reply(match);
   });
@@ -3652,4 +3660,25 @@ test('Whiteboard saves edits and files, restores papers and shows the same canva
   assert.equal(await page.getByRole('button', { name: 'Add paper', exact: true }).count(), 0);
   assert.equal(await viewer.getByRole('checkbox').first().isDisabled(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(origin + '/dashboard/whiteboard?board=' + tables.whiteboards[0].id);
+  await page.getByRole('button', { name: 'Move board to Trash', exact: true }).click();
+  const deleteButton = page.getByRole('button', { name: 'Delete permanently', exact: true });
+  const confirmation = page.getByRole('dialog', { name: 'Delete board permanently?' });
+  await deleteButton.click();
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(tables.whiteboards.length, 1);
+  reject = true;
+  await deleteButton.click();
+  await confirmation.getByRole('button', { name: 'Delete permanently', exact: true }).click();
+  await confirmation.getByRole('alert').waitFor();
+  assert.equal(tables.whiteboards.length, 1);
+  reject = false;
+  await confirmation.getByRole('button', { name: 'Delete permanently', exact: true }).click();
+  await confirmation.waitFor({ state: 'hidden' });
+  await page.reload();
+  await page.getByRole('button', { name: 'Trash', exact: true }).click();
+  await page.getByText('Trash is empty for this view.', { exact: true }).waitFor();
+  assert.equal(tables.whiteboards.length, 0);
 });

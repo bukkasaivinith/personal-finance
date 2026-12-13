@@ -46,6 +46,13 @@ export async function saveBoard(owner: string, fields: Pick<Board, 'name' | 'sty
   return checked(await query.select('id,name,style,sections,trashed_at').single(), 'Could not save the board.') as Board;
 }
 
+export async function deleteTrashedBoard(owner: string, board: Board) {
+  if (!board.trashed_at) throw new Error('Move the board to Trash before deleting it.');
+  checked(await supabase.from('whiteboards').delete().eq('user_id', owner).eq('id', board.id)
+    .eq('trashed_at', board.trashed_at).select('id').maybeSingle(),
+  'Could not delete the board. It may have been restored or deleted elsewhere. Reload Whiteboard and try again.');
+}
+
 export async function addNote(owner: string, note: Pick<Note, 'board_id' | 'kind' | 'paper' | 'color' | 'x' | 'y'>) {
   return checked(await supabase.from('whiteboard_notes').insert({ ...note, user_id: owner })
     .select().single(), 'Could not create the note.') as Note;

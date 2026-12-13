@@ -9,7 +9,7 @@ test('boards, notes and attachments are owner-scoped and only the reminder worke
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY); GRANT USAGE ON SCHEMA auth TO authenticated; CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.owner', true), '')::uuid $$");
-  for (const file of ['20261214120000_whiteboard.sql', '20261214121000_whiteboard_reminders.sql']) {
+  for (const file of ['20261214120000_whiteboard.sql', '20261214121000_whiteboard_reminders.sql', '20261214122000_delete_trashed_whiteboards.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'));
   }
 
@@ -53,5 +53,18 @@ test('boards, notes and attachments are owner-scoped and only the reminder worke
   assert.equal((await db.query('SELECT * FROM public.claim_whiteboard_reminders()')).rows.length, 0);
   await db.query('UPDATE public.whiteboard_push_delivery SET finished=true WHERE note_id=$1 AND device_id=$2 AND due_at=$3',
     [claims[0].note_id, claims[0].device_id, claims[0].due_at]);
+  await login(owner);
+  const removeBoard = () => db.query('DELETE FROM public.whiteboards WHERE id = $1 RETURNING id', [board.id]);
+  assert.equal((await removeBoard()).rows.length, 0, 'live boards cannot be deleted');
+  await db.query('UPDATE public.whiteboards SET trashed_at = now() WHERE id = $1', [board.id]);
+  await login(other);
+  assert.equal((await removeBoard()).rows.length, 0, 'only the owner can delete the trashed board');
+  await login(owner);
+  assert.deepEqual((await removeBoard()).rows, [{ id: board.id }]);
+  assert.equal((await removeBoard()).rows.length, 0, 'a second delete affects no rows');
+  assert.deepEqual((await db.query('SELECT id FROM public.whiteboard_notes WHERE id = $1', [note.id])).rows, []);
+  assert.deepEqual((await db.query('SELECT id FROM public.whiteboard_files WHERE id = $1', [file.id])).rows, []);
+  await db.exec('RESET ROLE; SET ROLE service_role');
+  assert.deepEqual((await db.query('SELECT note_id FROM public.whiteboard_push_delivery WHERE note_id = $1', [note.id])).rows, []);
   await db.query('DELETE FROM public.whiteboard_push_devices WHERE id = $1', [claims[0].device_id]);
 });
