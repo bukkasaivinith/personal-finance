@@ -12,12 +12,18 @@ import {
   Plus,
   PiggyBank,
   Tags,
-  StickyNote,
   Trophy,
   Users,
   Wallet,
+  createLucideIcon,
   type LucideIcon,
 } from 'lucide-react';
+
+const WhiteboardIcon = createLucideIcon('Whiteboard', [
+  ['rect', { x: '2.5', y: '4', width: '19', height: '16', rx: '2', key: 'frame' }],
+  ['path', { d: 'M7 10h4v6H7z M15 9h2.5 M15 13h2.5 M15 17h1', strokeWidth: '1.6', key: 'notes' }],
+  ['circle', { cx: '9', cy: '9.5', r: '1.25', fill: 'currentColor', stroke: 'none', key: 'pin' }],
+]);
 
 export const viewPaths = {
   'main-dashboard': '/dashboard',
@@ -113,7 +119,7 @@ type SidebarItem = NavItem & { mobileLabel?: string; submenu?: { id: string; pag
 
 export const sidebarNavigation: SidebarItem[] = [
   { id: 'main-dashboard', label: 'Dashboard', icon: Home },
-  { id: 'whiteboard', label: 'Whiteboard', icon: StickyNote },
+  { id: 'whiteboard', label: 'Whiteboard', icon: WhiteboardIcon },
   { id: 'overview', label: 'Personal Financing', icon: Wallet, submenu: { id: 'finance-navigation', pages: workspaceNavigation } },
   { id: 'investments', label: 'Investments', icon: ChartNoAxesCombined, submenu: { id: 'investment-navigation', pages: investmentNavigation } },
   { id: 'athlete', label: 'Athlete Hub', icon: Activity, submenu: {
