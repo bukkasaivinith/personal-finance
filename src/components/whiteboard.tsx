@@ -342,6 +342,7 @@ export function Whiteboard({ owner, readOnly = false }: { owner: string; readOnl
           </div>
         </div>
       </div>
+      {board.style === 'whiteboard' && <div className="wb-marker-tray" aria-hidden="true"><span /></div>}
       {!readOnly && <button className="text-button danger" type="button" disabled={busy} onClick={() => void mutate(async () => {
         replaceBoard(await saveBoard(owner, { name: board.name, style: board.style, trashed_at: new Date().toISOString() }, board.id));
         select(); setTrash(true);
