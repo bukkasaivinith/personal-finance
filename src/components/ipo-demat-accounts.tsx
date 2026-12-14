@@ -1,8 +1,8 @@
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Pencil, Trash2, Users } from 'lucide-react';
 import { Select } from '@/components/select';
 import { EmptyPanel, ModalShell } from '@/components/ui';
-import { formatDematAccount, removeIpoDematAccount, saveIpoDematAccount, type IpoDematAccount } from '@/lib/ipo-portfolio-api';
+import { formatDematAccount, loadIpoDematReference, removeIpoDematAccount, saveIpoDematAccount, type IpoDematAccount } from '@/lib/ipo-portfolio-api';
 
 function BrokerAppField({ value, savedApps, disabled, onChange }: {
   value: string;
@@ -92,7 +92,36 @@ function DematAccountForm({ account, savedApps, ownerName, onClose, onSave }: {
   const [broker, setBroker] = useState(account?.broker ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [upiId, setUpiId] = useState('');
+  const [pan, setPan] = useState('');
+  const [panVisible, setPanVisible] = useState(false);
+  const [referenceOpen, setReferenceOpen] = useState(!account);
+  const [referenceChanged, setReferenceChanged] = useState(false);
+  const [loadingReference, setLoadingReference] = useState(false);
+  const referenceRequest = useRef<AbortController>();
   const inFlight = useRef(false);
+
+  useEffect(() => () => referenceRequest.current?.abort(), []);
+
+  async function openReference() {
+    if (!account || referenceRequest.current) return;
+    const request = new AbortController();
+    referenceRequest.current = request;
+    setLoadingReference(true);
+    setError('');
+    try {
+      const reference = await loadIpoDematReference(account.id, request.signal);
+      if (request.signal.aborted) return;
+      setUpiId(reference?.upiId ?? '');
+      setPan(reference?.pan ?? '');
+      setReferenceOpen(true);
+    } catch (caught) {
+      if (!request.signal.aborted) setError(caught instanceof Error ? caught.message : 'Could not load private demat details.');
+    } finally {
+      referenceRequest.current = undefined;
+      if (!request.signal.aborted) setLoadingReference(false);
+    }
+  }
 
   function close() {
     if (!inFlight.current) onClose();
@@ -100,7 +129,7 @@ function DematAccountForm({ account, savedApps, ownerName, onClose, onSave }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (inFlight.current || loadingReference) return;
     const name = holder.trim();
     if (!name) return setError('Enter the account holder name.');
     inFlight.current = true;
@@ -109,7 +138,17 @@ function DematAccountForm({ account, savedApps, ownerName, onClose, onSave }: {
     try {
       const app = broker.trim();
       const appName = savedApps.find((saved) => saved.toLocaleLowerCase() === app.toLocaleLowerCase()) ?? app;
-      await saveIpoDematAccount(account?.id ?? null, name, nickname.trim(), designation, appName);
+      const upi = upiId.trim();
+      const panNumber = pan.trim().toUpperCase();
+      const reference = designation === 'friend' && (account ? referenceChanged : !!(upi || panNumber))
+        ? { upiId: upi || null, pan: panNumber || null } : undefined;
+      if (reference?.upiId && !/^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$/.test(reference.upiId)) {
+        throw new Error('Enter a UPI ID in the format name@bank.');
+      }
+      if (reference?.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(reference.pan)) {
+        throw new Error('Enter a valid 10-character PAN.');
+      }
+      await saveIpoDematAccount(account?.id ?? null, name, nickname.trim(), designation, appName, reference);
       onSave();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save the demat account.');
@@ -124,7 +163,7 @@ function DematAccountForm({ account, savedApps, ownerName, onClose, onSave }: {
       <form className="modal-form" onSubmit={submit} noValidate>
         <div className="form-grid">
           <label>Whose account?
-            <Select aria-label="Whose account?" value={designation} disabled={saving} onChange={(event) => {
+            <Select aria-label="Whose account?" value={designation} disabled={saving || loadingReference} onChange={(event) => {
               const value = event.target.value as IpoDematAccount['designation'];
               setDesignation(value);
               if (!account) setHolder(value === 'self' ? ownerName : '');
@@ -141,11 +180,29 @@ function DematAccountForm({ account, savedApps, ownerName, onClose, onSave }: {
           </label>
           <BrokerAppField value={broker} savedApps={savedApps} onChange={setBroker} disabled={saving} />
         </div>
-        {account ? <p className="form-hint">Changing the holder name or type updates all demat accounts for this holder.</p> : null}
+        {designation === 'friend' && (referenceOpen || account?.designation === 'self' ? <>
+          <div className="form-grid">
+            <label>UPI ID (optional)
+              <input autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={120} value={upiId}
+                placeholder="name@bank" onChange={(event) => { setUpiId(event.target.value); setReferenceChanged(true); }} disabled={saving} />
+            </label>
+            <label>PAN number (optional)
+              <input type={panVisible ? 'text' : 'password'} autoComplete="off" spellCheck={false} maxLength={10} value={pan}
+                onChange={(event) => { setPan(event.target.value.toUpperCase()); setReferenceChanged(true); }} disabled={saving} />
+            </label>
+          </div>
+          <button type="button" className="text-button" aria-pressed={panVisible}
+            onClick={() => setPanVisible(!panVisible)}>{panVisible ? 'Hide PAN' : 'Show PAN'}</button>
+          <p className="form-hint">Private reference only.</p>
+        </> : <button type="button" className="text-button" disabled={loadingReference || saving} onClick={() => void openReference()}>
+          {loadingReference ? 'Loading private details…' : 'View or edit private details'}
+        </button>)}
+        {account ? <p className="form-hint">Changing the holder name or type updates all demat accounts for this holder.
+          {account.designation === 'friend' && designation === 'self' && ' Switching to My account removes this holder’s saved private details.'}</p> : null}
         {error ? <p className="form-error" role="alert">{error}</p> : null}
         <div className="modal-actions">
           <button type="button" className="secondary-button" onClick={close} disabled={saving}>Cancel</button>
-          <button type="submit" className="primary-button" disabled={saving}>{saving ? 'Saving…' : account ? 'Save changes' : 'Save account'}</button>
+          <button type="submit" className="primary-button" disabled={saving || loadingReference}>{saving ? 'Saving…' : account ? 'Save changes' : 'Save account'}</button>
         </div>
       </form>
     </ModalShell>

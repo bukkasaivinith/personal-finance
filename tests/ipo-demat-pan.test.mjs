@@ -9,8 +9,9 @@ const directory = new URL('../supabase/migrations/', import.meta.url);
 const splitMigration = '20261129190000_separate_finance_and_investment_schemas.sql';
 const removeLookupMigration = '20261206120000_remove_ipo_allotment_lookup.sql';
 const removePanMigration = '20261206150000_remove_demat_pan_storage.sql';
+const referenceMigration = '20261214123000_private_friend_demat_reference.sql';
 
-test('demat PAN retirement deletes encrypted values and keeps demat accounts', async (t) => {
+test('demat PAN retirement and new private reference details keep normal IPO data separate', async (t) => {
   const migrations = (await readdir(directory)).filter(name => name.endsWith('.sql')).sort();
   for (const schema of ['public', ...(migrations.includes(splitMigration) ? ['investment'] : [])]) {
     await t.test(schema + ' IPO schema', async t => {
@@ -33,7 +34,7 @@ test('demat PAN retirement deletes encrypted values and keeps demat accounts', a
       `);
       await db.query('INSERT INTO auth.users (id,email) VALUES($1,$2)', [randomUUID(), 'bukkasaivinith@gmail.com']);
       for (const name of migrations) {
-        if (name === removeLookupMigration || name === removePanMigration) continue;
+        if (name === removeLookupMigration || name === removePanMigration || name === referenceMigration) continue;
         if (schema === 'public' && name === splitMigration) continue;
         await db.exec(await readFile(new URL(name, directory), 'utf8'));
       }
@@ -148,6 +149,48 @@ test('demat PAN retirement deletes encrypted values and keeps demat accounts', a
       await db.query('SELECT public.update_ipo_demat_account($1,$2,$3,$4,$5)', [legacy,'Retained holder','Trading','friend','Broker']);
       assert.equal((await portfolio()).demat_accounts.find((demat) => demat.id === legacy)?.holder, 'Retained holder');
       await db.exec('RESET ROLE');
+      await db.exec(await readFile(new URL(referenceMigration, directory), 'utf8'));
+      const saveReference = (id, name, upi, pan, designation = 'friend') => scalar(
+        'SELECT public.save_ipo_demat_with_reference($1,$2,$3,$4,$5,$6,$7)', [id, name, 'Trading', designation, 'Broker', upi, pan]);
+      const viewReference = (id) => scalar('SELECT public.get_ipo_demat_reference($1)', [id]);
+      await login(owner);
+      assert.equal(await viewReference(legacy), null, 'previously erased PANs stay erased');
+      await assert.rejects(saveReference(null, 'Bad info', 'not-upi', first), /format name@bank/);
+      await assert.rejects(saveReference(null, 'Bad info', 'friend@fixture', 'bad'), /valid 10-character PAN/);
+      await assert.rejects(saveReference(null, 'My account', 'friend@fixture', first, 'self'), /friends/);
+      const referenceAccount = await saveReference(null, 'Friend with reference', 'friend@fixture', first.toLowerCase());
+      assert.deepEqual(await viewReference(referenceAccount), { upiId: 'friend@fixture', pan: first });
+      const ordinaryData = JSON.stringify(await portfolio());
+      assert.equal(ordinaryData.includes(first) || ordinaryData.includes('friend@fixture'), false);
+      await assert.rejects(db.query('SELECT * FROM app_security.ipo_demat_reference'), { code: '42501' });
+      await assert.rejects(saveReference(null, 'Friend with reference', null, second), /already has reference details/);
+      await login(other);
+      await assert.rejects(viewReference(referenceAccount), { code: '42501' });
+      await assert.rejects(saveReference(referenceAccount, 'Other holder', null, second), /unavailable/);
+      await login(admin);
+      await assert.rejects(viewReference(referenceAccount), /private owner workspace/);
+      await login(owner);
+      await saveReference(referenceAccount, 'Friend with reference', 'changed@fixture', null);
+      assert.deepEqual(await viewReference(referenceAccount), { upiId: 'changed@fixture', pan: null });
+      await saveReference(referenceAccount, 'Friend with reference', null, null);
+      assert.equal(await viewReference(referenceAccount), null);
+      await saveReference(referenceAccount, 'Friend with reference', 'friend@fixture', second);
+      await db.exec('RESET ROLE');
+      const ciphertext = await scalar('SELECT ciphertext FROM app_security.ipo_demat_reference WHERE demat_id=$1', [referenceAccount]);
+      assert.equal(Buffer.from(ciphertext).includes(Buffer.from(second)), false);
+      assert.equal(Buffer.from(ciphertext).includes(Buffer.from('friend@fixture')), false);
+      const events = await scalar('SELECT jsonb_agg(to_jsonb(e))::text FROM ' + schema + '.ipo_events e');
+      assert.equal(events.includes(second) || events.includes('friend@fixture'), false);
+      await login(owner);
+      await db.query('SELECT public.update_ipo_demat_account($1,$2,$3,$4,$5)', [referenceAccount,'Friend with reference','Trading','self','Broker']);
+      await assert.rejects(viewReference(referenceAccount), { code: '42501' });
+      await db.query('SELECT public.update_ipo_demat_account($1,$2,$3,$4,$5)', [referenceAccount,'Friend with reference','Trading','friend','Broker']);
+      assert.equal(await viewReference(referenceAccount), null, 'setting the holder back to friend does not restore private fields');
+      await saveReference(referenceAccount, 'Friend with reference', 'friend@fixture', first);
+      await db.query('SELECT public.archive_ipo_demat_account($1)', [referenceAccount]);
+      await assert.rejects(viewReference(referenceAccount), { code: '42501' });
+      await db.exec('RESET ROLE');
+      assert.equal(await scalar('SELECT count(*)::int FROM app_security.ipo_demat_reference WHERE demat_id=$1',[referenceAccount]), 0);
       await db.query('UPDATE public.profiles SET deleted_at=now() WHERE id=$1',[owner]);
     });
   }

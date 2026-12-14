@@ -9,6 +9,8 @@ export type IpoDematAccount = {
   designation: 'self' | 'friend';
 };
 
+export type IpoDematReference = { upiId: string | null; pan: string | null };
+
 export type IpoApplicationResult = {
   realized_profit_loss: number | null;
   invested_amount: number | null;
@@ -173,8 +175,29 @@ export async function confirmSelfIpoUnblock(applicationId: string): Promise<void
   if (!data) throw new Error('Could not confirm the IPO unblock was saved.');
 }
 
-export async function saveIpoDematAccount(id: string | null, holder: string, nickname: string, designation: IpoDematAccount['designation'], broker: string): Promise<void> {
+function dematReferenceError(error: { code?: string; message: string }, fallback: string) {
+  if (error.code === 'PGRST202') return new Error(setupPending);
+  if (error.code === '55000') return new Error('Secure storage for demat details is unavailable. Check the Supabase Vault setup.');
+  return publicApiError(error, fallback);
+}
+
+export async function loadIpoDematReference(id: string, signal: AbortSignal): Promise<IpoDematReference | null> {
+  const { data, error } = await supabase.rpc('get_ipo_demat_reference', { p_demat_id: id }).abortSignal(signal);
+  if (error) throw dematReferenceError(error, 'Could not load private demat details. Try again.');
+  return data as IpoDematReference | null;
+}
+
+export async function saveIpoDematAccount(id: string | null, holder: string, nickname: string, designation: IpoDematAccount['designation'],
+  broker: string, reference?: IpoDematReference): Promise<void> {
   const fields = { p_holder_name: holder, p_nickname: nickname, p_designation: designation, p_broker: broker };
+  if (reference) {
+    const { data, error } = await supabase.rpc('save_ipo_demat_with_reference', {
+      ...fields, p_demat_id: id, p_upi_id: reference.upiId, p_pan: reference.pan,
+    });
+    if (error) throw dematReferenceError(error, 'Could not save the demat account and its private details.');
+    if (!data || (id && id !== data)) throw new Error('Could not confirm that the demat account was saved.');
+    return;
+  }
   const { data, error } = id
     ? await supabase.rpc('update_ipo_demat_account', { ...fields, p_demat_id: id })
     : await supabase.rpc('save_ipo_demat_account', fields);

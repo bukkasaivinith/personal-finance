@@ -3028,19 +3028,31 @@ test('IPO details calculates the result from present value and unlocks the frien
   assert.equal(await ownUnblock.isChecked(), true);
 });
 
-test('demat accounts can be saved and edited without a PAN option', { timeout: 120000 }, async (t) => {
+test('friends’ demat accounts save optional private UPI and PAN details separately', { timeout: 120000 }, async (t) => {
   const { browser, origin } = await startFixture(t);
   const { page, rpcCalls } = await newPage(browser);
   const id = 'd0000000-0000-4000-8000-000000000001';
   const demats = [];
+  let reference = null;
   let rejectWrite = false;
-  await page.route((url) => url.origin === api && /\/rpc\/(?:get_ipo_portfolio|save_ipo_demat_account|update_ipo_demat_account)$/.test(url.pathname), (route) => {
+  await page.route((url) => url.origin === api && /\/rpc\/(?:get_ipo_portfolio|save_ipo_demat_account|update_ipo_demat_account|get_ipo_demat_reference|save_ipo_demat_with_reference)$/.test(url.pathname), (route) => {
     const request = route.request();
     if (request.method() !== 'POST') return route.fallback();
     const name = new URL(request.url()).pathname.split('/').pop();
     const json = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
     if (name === 'get_ipo_portfolio') return json({ applications: [], demat_accounts: demats });
     const args = request.postDataJSON();
+    if (name === 'get_ipo_demat_reference') {
+      assert.equal(args.p_demat_id, id);
+      return json(reference);
+    }
+    if (name === 'save_ipo_demat_with_reference') {
+      assert.equal(args.p_demat_id, demats.length ? id : null);
+      if (rejectWrite) return json({ code: '42501', message: 'Permission denied' }, 403);
+      reference = args.p_upi_id || args.p_pan ? { upiId: args.p_upi_id, pan: args.p_pan } : null;
+      demats.splice(0, demats.length, { id, holder: args.p_holder_name, demat: 'Demat', broker: '', designation: 'friend' });
+      return json(id);
+    }
     const editing = name === 'update_ipo_demat_account';
     assert.deepEqual(Object.keys(args).sort(), [
       'p_broker', ...(editing ? ['p_demat_id'] : []), 'p_designation', 'p_holder_name', 'p_nickname',
@@ -3056,14 +3068,15 @@ test('demat accounts can be saved and edited without a PAN option', { timeout: 1
   await page.getByRole('button', { name: 'Add new account', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Account holder name').fill('Test holder');
-  assert.equal(await dialog.getByLabel(/\bPAN\b/i).count(), 0);
+  await dialog.getByLabel('UPI ID (optional)', { exact: true }).fill('sample@fixture');
+  await dialog.getByLabel('PAN number (optional)', { exact: true }).fill('abcdp1234e');
   await dialog.getByRole('button', { name: 'Save account' }).click();
   const edit = page.getByRole('button', { name: 'Edit Test holder' });
   await edit.waitFor();
 
   await page.reload();
   await edit.click();
-  assert.equal(await dialog.getByLabel(/\bPAN\b/i).count(), 0);
+  assert.equal(await dialog.getByLabel('PAN number (optional)', { exact: true }).count(), 0);
   await dialog.getByLabel('Account holder name').fill('Corrected holder');
   rejectWrite = true;
   await dialog.getByRole('button', { name: 'Save changes' }).click();
@@ -3073,8 +3086,26 @@ test('demat accounts can be saved and edited without a PAN option', { timeout: 1
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   await dialog.waitFor({ state: 'hidden' });
   await page.reload();
-  await page.getByRole('button', { name: 'Edit Corrected holder' }).waitFor();
-  assert.ok(rpcCalls.every((name) => !/demat.*pan/i.test(name)));
+  await page.getByRole('button', { name: 'Edit Corrected holder' }).click();
+  await dialog.getByRole('button', { name: 'View or edit private details' }).click();
+  const pan = dialog.getByLabel('PAN number (optional)', { exact: true });
+  await pan.waitFor();
+  assert.equal(await pan.getAttribute('type'), 'password');
+  await dialog.getByRole('button', { name: 'Show PAN' }).click();
+  assert.equal(await pan.inputValue(), 'ABCDP1234E');
+  const upi = dialog.getByLabel('UPI ID (optional)', { exact: true });
+  assert.equal(await upi.inputValue(), 'sample@fixture');
+  await upi.fill('');
+  await pan.fill('');
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit Corrected holder' }).click();
+  await dialog.getByRole('button', { name: 'View or edit private details' }).click();
+  await pan.waitFor();
+  assert.equal(await pan.inputValue(), '');
+  assert.equal(await upi.inputValue(), '');
+  assert.ok(rpcCalls.every((name) => !/allotment_lookup/i.test(name)));
 });
 
 test('IPO details lets you add another application to the same listing before allotment', { timeout: 120000 }, async (t) => {
