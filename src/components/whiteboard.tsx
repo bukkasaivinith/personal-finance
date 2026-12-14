@@ -132,10 +132,16 @@ function Paper({ note, zoom, readOnly, busy, open, update, viewport }: {
   const label = note.title || (note.kind === 'checklist' ? 'Checklist' : 'Untitled note');
 
   return <article className={'wb-paper' + (note.paper === 'plain' ? ' plain' : '')} data-note={note.id}
+    onClick={(event) => {
+      if (busy || (event.target instanceof Element && event.target.closest('a, button, input, label'))) return;
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
+      open();
+    }}
     style={{ left: x, top: y, width, height, backgroundColor: note.paper === 'plain' ? '#fffefa' : paperColor(note.color), zIndex: preview ? 4 : note.pinned ? 2 : 1 }}>
     <header>
       {readOnly ? (note.pinned && <Pin size={15} />) : <button className="wb-handle" type="button" aria-label={'Move ' + label} title="Drag to move" {...handle(false)}><Grip size={16} /></button>}
-      <button className="wb-paper-title" type="button" onClick={open}>{label}</button>
+      <button className="wb-paper-title" type="button" onClick={open} disabled={busy}>{label}</button>
       {!readOnly && <button type="button" className="icon-button" disabled={busy} aria-pressed={note.pinned} aria-label={'Pin ' + label}
         onClick={() => update({ pinned: !note.pinned })}><Pin size={15} /></button>}
     </header>

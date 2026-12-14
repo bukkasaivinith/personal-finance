@@ -3670,6 +3670,18 @@ test('Whiteboard saves edits and files, restores papers and shows the same canva
   assert.equal(await paper.locator('.wb-task.done').count(), 2);
   assert.equal(await paper.locator('b').innerText(), 'Tickets');
   assert.equal(await paper.getByRole('link').getAttribute('href'), 'https://example.com');
+  await paper.getByText('Tickets', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await paper.locator('footer').click({ position: { x: 4, y: 4 } });
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const pack = paper.getByRole('checkbox', { name: 'Pack bags' });
+  await paper.getByText('Pack bags', { exact: true }).click();
+  await paper.locator('.wb-task.done').getByText('Pack bags', { exact: true }).waitFor();
+  assert.equal(await dialog.count(), 0);
+  await pack.click();
+  await paper.locator('.wb-task:not(.done)').getByText('Pack bags', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Move Trip plan', exact: true }).press('ArrowRight');
   await page.waitForFunction(() => document.querySelector('.wb-paper')?.style.left === '45px');
   await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
@@ -3686,7 +3698,7 @@ test('Whiteboard saves edits and files, restores papers and shows the same canva
   await page.goto(origin + '/mobile?view=whiteboard&board=' + tables.whiteboards[0].id);
   await paper.getByRole('button', { name: 'Trip plan', exact: true }).waitFor();
   if (process.env.FINANCE_UI_PREVIEW_DIR) await page.screenshot({ path: join(process.env.FINANCE_UI_PREVIEW_DIR, 'whiteboard-phone.png'), fullPage: true });
-  await paper.getByRole('button', { name: 'Trip plan', exact: true }).click();
+  await paper.getByText('Tickets', { exact: true }).click();
   const viewer = page.getByRole('dialog', { name: 'Trip plan' });
   await viewer.getByRole('button', { name: 'trip.pdf', exact: true }).click();
   await viewer.getByRole('link', { name: 'Download trip.pdf', exact: true }).waitFor();

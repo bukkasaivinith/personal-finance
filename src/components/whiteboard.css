@@ -112,6 +112,7 @@
 .wb-canvas-empty { position: sticky; left: 14px; top: 14px; z-index: 5; margin: 14px 0 0 14px; width: max-content; max-width: calc(100% - 28px); background: #fffdf8; padding: 8px 13px; border-radius: 7px; }
 .wb-paper { position: absolute; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 9px; padding: 12px; color: #282723; border: 1px solid #635b3c2e; border-radius: 8px; box-shadow: 0 5px 9px #2f241e21; }
 .wb-paper.plain { border-radius: 3px; }
+.wb-paper { cursor: pointer; }
 .wb-paper header, .wb-paper footer { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wb-paper footer { min-height: 28px; flex-wrap: wrap; }
 .wb-paper footer small { padding: 3px 5px; border-radius: 4px; background: #ffffff8c; }
