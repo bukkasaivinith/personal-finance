@@ -287,6 +287,10 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.deepEqual((await accounts())[bank], { balance: 1400, usage: 3 });
     assert.deepEqual((await accounts())[otherBank], { balance: 150, usage: 0, ipo_committed: 400 });
     await scalar('SELECT public.save_ipo_portfolio_result($1, NULL, NULL, true)', [ipo]);
+    // A not-allotted personal application remains blocked until the user
+    // confirms that the bank mandate has actually been released.
+    assert.deepEqual((await accounts())[otherBank], { balance: 150, usage: 0, ipo_committed: 400 });
+    await scalar('SELECT public.confirm_self_ipo_unblock($1)', [ipo]);
     assert.deepEqual((await accounts())[otherBank], { balance: 150, usage: 0 });
     await scalar('SELECT public.save_ipo_portfolio_result($1, NULL, NULL, false)', [ipo]);
     assert.deepEqual((await accounts())[otherBank], { balance: 150, usage: 0, ipo_committed: 400 });
@@ -421,7 +425,7 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.deepEqual(await pending(), [{ ...refundDue, result_recorded_on: earlier, days_waiting: 3 }]);
     await allot(ipo, true, 200);
     assert.deepEqual(await pending(), [refundDue]);
-    assert.deepEqual((await balances())[funding], { balance: 1000, usage: 0, ipo_committed: 200 });
+    assert.deepEqual((await balances())[funding], { balance: 1000, usage: 0, ipo_committed: 400 });
     await assert.rejects(receive(ipo, foreignBank, 200), /your own active bank/);
     await assert.rejects(receive(ipo, receiving, 200.012), /repayment amount/);
 
@@ -435,7 +439,7 @@ test('administrator approval and attachment rate limits are enforced by the data
     await assert.rejects(receive(ipo, funding, 200), /already has a recorded repayment/);
     assert.equal((await read(ipo)).can_change, false);
     assert.equal((await read(ipo)).can_manage_application, true);
-    assert.deepEqual((await balances())[funding], { balance: 800, usage: 1 });
+    assert.deepEqual((await balances())[funding], { balance: 800, usage: 1, ipo_committed: 200 });
     assert.deepEqual((await balances())[receiving], { balance: 300, usage: 1 });
     assert.equal(Number(await scalar("SELECT count(*) FROM public.transactions WHERE transaction_kind <> 'transfer'")), 0);
     const portfolioEntry = await read(ipo);
@@ -447,7 +451,7 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.equal((await allot(ipo, true, 250)).present_total_value, 250);
     assert.equal((await read(ipo)).present_total_value, 250);
     assert.deepEqual((await read(ipo)).friend_repayment, { ...receipt, expected_amount: 250 });
-    assert.deepEqual((await balances())[funding], { balance: 800, usage: 1 });
+    assert.deepEqual((await balances())[funding], { balance: 800, usage: 1, ipo_committed: 200 });
     assert.deepEqual((await balances())[receiving], { balance: 300, usage: 1 });
     assert.deepEqual(await pending(), []);
     await db.exec('RESET ROLE');
@@ -466,7 +470,7 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.deepEqual(await totalsByFriend(), [{ ...friendTotal, awaiting_result: 0, awaiting_repayment: 225.5, total_outstanding: 225.5 }]);
     assert.equal((await balances())[funding].balance, 800);
     await receive(profitable, funding, 225.5);
-    assert.deepEqual((await balances())[funding], { balance: 825.5, usage: 3 });
+    assert.deepEqual((await balances())[funding], { balance: 825.5, usage: 3, ipo_committed: 200 });
     assert.equal(Number(await scalar("SELECT sum(amount) FROM public.transactions WHERE transaction_kind = 'income'")), 25.5);
 
     const loss = await save('Friend IPO loss', friend);
@@ -479,7 +483,7 @@ test('administrator approval and attachment rate limits are enforced by the data
     assert.equal((await read(loss)).friend_repayment.expected_amount, 160);
     await assert.rejects(allot(loss, false, null), /only be edited through the listing date/);
     await receive(loss, receiving, 160);
-    assert.deepEqual((await balances())[funding], { balance: 625.5, usage: 4 });
+    assert.deepEqual((await balances())[funding], { balance: 625.5, usage: 4, ipo_committed: 200 });
     assert.deepEqual((await balances())[receiving], { balance: 460, usage: 2 });
     assert.equal(Number(await scalar("SELECT sum(amount) FROM public.transactions WHERE transaction_kind = 'expense'")), 40);
     await assert.rejects(db.query('UPDATE public.transactions SET amount = 1 WHERE to_account_id = $1', [receiving]), /managed by IPO/);

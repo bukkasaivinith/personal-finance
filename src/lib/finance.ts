@@ -289,25 +289,27 @@ export function isUsable(item: ItemStatus & { ipoCustody?: string | null }): boo
 
 export function signedBalance(account: Account, transactions: Transaction[]): number {
   if (account.postedBalance !== undefined) return account.postedBalance;
-  let balance = (account.isLiability ? -account.openingBalance : account.openingBalance) + (account.savingsChange ?? 0);
+  let balancePaise = (account.isLiability ? -1 : 1) * Math.round(account.openingBalance * 100)
+    + Math.round((account.savingsChange ?? 0) * 100);
   for (const transaction of transactions) {
     if (transaction.date < account.openingBalanceDate) continue;
     if (transaction.kind === 'income' && transaction.accountId === account.id) {
-      balance += transaction.amount;
+      balancePaise += Math.round(transaction.amount * 100);
     }
     if (transaction.kind === 'expense' && transaction.accountId === account.id) {
-      balance -= transaction.amount;
+      balancePaise -= Math.round(transaction.amount * 100);
     }
     if (transaction.kind === 'transfer') {
-      if (transaction.transferDirection === 'in' && transaction.accountId === account.id) balance += transaction.amount;
-      else if (transaction.transferDirection === 'out' && transaction.accountId === account.id) balance -= transaction.amount;
+      const amountPaise = Math.round(transaction.amount * 100);
+      if (transaction.transferDirection === 'in' && transaction.accountId === account.id) balancePaise += amountPaise;
+      else if (transaction.transferDirection === 'out' && transaction.accountId === account.id) balancePaise -= amountPaise;
       else {
-      if (transaction.accountId === account.id) balance -= transaction.amount;
-      if (transaction.toAccountId === account.id) balance += transaction.amount;
+        if (transaction.accountId === account.id) balancePaise -= amountPaise;
+        if (transaction.toAccountId === account.id) balancePaise += amountPaise;
       }
     }
   }
-  return balance;
+  return balancePaise / 100;
 }
 
 export function accountBalanceAsOf(accounts: Account[], transactions: Transaction[], activity?: AnalyticsTransaction[], cutoff: string | null = null, accountId = '') {
@@ -325,62 +327,71 @@ export function accountBalanceAsOf(accounts: Account[], transactions: Transactio
     if (account.isLiability || account.ipoCustody || (accountId && accountId !== account.id)
       || (cutoff && account.openingBalanceDate > cutoff)) return total;
     const savingsChange = activity ? (savingsChanges.get(account.id) ?? 0) / 100 : account.savingsChange;
-    return total + Math.round(signedBalance({ ...account, savingsChange }, history) * 100);
+    // `postedBalance` is the latest server balance. It is useful for current
+    // account cards, but must not bypass the cutoff when reconstructing a
+    // historical analysis balance.
+    return total + Math.round(signedBalance({ ...account, postedBalance: undefined, savingsChange }, history) * 100);
   }, 0) / 100;
 }
 
 export function netPosition(accounts: Account[], transactions: Transaction[]) {
-  let assets = 0;
-  let owed = 0;
+  let assetsPaise = 0;
+  let owedPaise = 0;
   for (const account of accounts) {
     if (account.ipoCustody) continue;
     const signed = signedBalance(account, transactions);
     if (account.isLiability) {
-      owed -= signed;
+      owedPaise -= Math.round(signed * 100);
     } else {
-      assets += availableBalance(account, transactions);
+      assetsPaise += Math.round(availableBalance(account, transactions) * 100);
     }
   }
-  return { assets, owed, net: assets - owed };
+  const assets = assetsPaise / 100;
+  const owed = owedPaise / 100;
+  return { assets, owed, net: (assetsPaise - owedPaise) / 100 };
 }
 
 export function availableBalance(account: Account, transactions: Transaction[]): number {
-  return Math.round((signedBalance(account, transactions) - (account.ipoCommitted ?? 0)) * 100) / 100;
+  return (Math.round(signedBalance(account, transactions) * 100)
+    - Math.round((account.ipoCommitted ?? 0) * 100)) / 100;
 }
 
-function daysElapsed(month: string): number {
-  if (month === currentMonthKey()) return new Date().getUTCDate();
+function daysElapsed(month: string, now = new Date()): number {
+  if (month === `${now.getFullYear()}-${pad(now.getMonth() + 1)}`) return now.getDate();
   const [year, monthIndex] = month.split('-').map(Number);
   return new Date(year, monthIndex, 0).getDate();
 }
 
-export function summarizeMonth(transactions: Transaction[], month: string): MonthSummary {
-  let income = 0;
-  let expense = 0;
+export function summarizeMonth(transactions: Transaction[], month: string, now = new Date()): MonthSummary {
+  let incomePaise = 0;
+  let expensePaise = 0;
   let transactionCount = 0;
   const byCategory = new Map<string, number>();
 
   for (const transaction of transactions) {
     if (transaction.date.slice(0, 7) !== month) continue;
     transactionCount += 1;
-    if (transaction.kind === 'income') income += transaction.amount;
+    const amountPaise = Math.round(transaction.amount * 100);
+    if (transaction.kind === 'income') incomePaise += amountPaise;
     if (transaction.kind === 'expense') {
-      expense += transaction.amount;
+      expensePaise += amountPaise;
       const label = transaction.categoryName || 'Uncategorised';
-      byCategory.set(label, (byCategory.get(label) ?? 0) + transaction.amount);
+      byCategory.set(label, (byCategory.get(label) ?? 0) + amountPaise);
     }
   }
 
   const categories = [...byCategory]
-    .map(([name, total]) => ({ name, total, share: Math.round((total / expense) * 100) }))
+    .map(([name, total]) => ({ name, total: total / 100, share: expensePaise ? Math.round((total / expensePaise) * 100) : 0 }))
     .sort((a, b) => b.total - a.total);
 
+  const income = incomePaise / 100;
+  const expense = expensePaise / 100;
   return {
     income,
     expense,
-    net: income - expense,
-    savingsRate: income > 0 ? Math.round(((income - expense) / income) * 100) : null,
-    dailyAverage: expense / daysElapsed(month),
+    net: (incomePaise - expensePaise) / 100,
+    savingsRate: incomePaise > 0 ? Math.round(((incomePaise - expensePaise) / incomePaise) * 100) : null,
+    dailyAverage: expense / daysElapsed(month, now),
     transactionCount,
     categories,
   };
@@ -388,13 +399,14 @@ export function summarizeMonth(transactions: Transaction[], month: string): Mont
 
 export function monthlyFlows(transactions: Transaction[], months: string[]): MonthlyFlow[] {
   return months.map((month) => {
-    let income = 0;
-    let expense = 0;
+    let incomePaise = 0;
+    let expensePaise = 0;
     for (const transaction of transactions) {
       if (transaction.date.slice(0, 7) !== month) continue;
-      if (transaction.kind === 'income') income += transaction.amount;
-      if (transaction.kind === 'expense') expense += transaction.amount;
+      const amountPaise = Math.round(transaction.amount * 100);
+      if (transaction.kind === 'income') incomePaise += amountPaise;
+      if (transaction.kind === 'expense') expensePaise += amountPaise;
     }
-    return { month, income, expense };
+    return { month, income: incomePaise / 100, expense: expensePaise / 100 };
   });
 }
