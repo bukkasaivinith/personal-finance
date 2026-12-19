@@ -25,6 +25,7 @@ export type SplitBill = {
   id: string;
   name: string;
   billDate: string;
+  billTime: string | null;
   payer: 'me' | 'friend';
   payerName: string | null;
   total: number;
@@ -39,6 +40,7 @@ export type SplitBill = {
 export type SplitDraft = {
   name: string;
   billDate: string;
+  billTime: string;
   payer: 'me' | 'friend';
   payerName: string | null;
   total: number;
@@ -50,6 +52,7 @@ export type SplitDraft = {
 
 type SplitRow = {
   id: string; name: string; bill_date: string; payer: SplitBill['payer']; payer_name: string | null;
+  bill_time?: string | null;
   total_amount: number | string; my_share: number | string; category_id: string;
   account_id: string | null; my_transaction_id: string | null;
   participants: { id: string; name: string; note: string; category_id: string | null; share: number | string }[];
@@ -66,7 +69,7 @@ export function recordedPaymentTime(payment: Pick<SplitPayment, 'createdAt'>): s
 
 function mapBill(row: SplitRow): SplitBill {
   return {
-    id: row.id, name: row.name, billDate: row.bill_date, payer: row.payer,
+    id: row.id, name: row.name, billDate: row.bill_date, billTime: row.bill_time ?? null, payer: row.payer,
     payerName: row.payer_name, total: Number(row.total_amount), myShare: Number(row.my_share),
     categoryId: row.category_id, accountId: row.account_id, myTransactionId: row.my_transaction_id,
     participants: row.participants.map((part) => ({
@@ -86,7 +89,7 @@ function fail(error: { code?: string; message: string }, fallback: string): neve
   throw publicApiError(error, fallback);
 }
 
-const splitBillColumns = `id,name,bill_date,payer,payer_name,total_amount,my_share,category_id,account_id,my_transaction_id,
+const splitBillColumns = `id,name,bill_date,bill_time,payer,payer_name,total_amount,my_share,category_id,account_id,my_transaction_id,
   participants:split_participants(id,name,note,category_id,share),
   payments:split_payments(*)`;
 
@@ -138,7 +141,7 @@ export async function loadSplitBillsForTransactions(ids: string[], signal?: Abor
 
 function draftParams(draft: SplitDraft) {
   return {
-    p_name: draft.name.trim(), p_bill_date: draft.billDate,
+    p_name: draft.name.trim(), p_bill_date: draft.billDate, p_bill_time: draft.billTime,
     p_payer_name: draft.payer === 'friend' ? draft.payerName?.trim() : null,
     p_total: draft.total, p_my_share: draft.myShare,
     p_category_id: draft.categoryId, p_account_id: draft.payer === 'me' ? draft.accountId : null,
@@ -149,7 +152,7 @@ function draftParams(draft: SplitDraft) {
 }
 
 export async function createSplitBill(draft: SplitDraft, id = crypto.randomUUID()): Promise<string> {
-  const { data, error } = await supabase.rpc('create_split_bill', {
+  const { data, error } = await supabase.rpc('create_split_bill_with_time', {
     p_id: id, p_payer: draft.payer, ...draftParams(draft),
   });
   if (error) fail(error, 'Could not save the split bill. Check the shares and try again.');
@@ -157,7 +160,7 @@ export async function createSplitBill(draft: SplitDraft, id = crypto.randomUUID(
 }
 
 export async function updateSplitBill(id: string, draft: SplitDraft): Promise<void> {
-  const { error } = await supabase.rpc('update_split_bill', { p_bill_id: id, ...draftParams(draft) });
+  const { error } = await supabase.rpc('update_split_bill_with_time', { p_bill_id: id, ...draftParams(draft) });
   if (error) fail(error, 'Could not update the split bill.');
 }
 

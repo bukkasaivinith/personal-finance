@@ -36,6 +36,7 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
   const usableAccounts = accounts.filter(isUsable);
   const [name, setName] = useState(bill?.name ?? '');
   const [date, setDate] = useState(bill?.billDate ?? todayKey());
+  const [time, setTime] = useState(bill?.billTime ?? currentTimeKey());
   const [payer, setPayer] = useState<'me' | 'friend'>(bill?.payer ?? 'me');
   const [payerName, setPayerName] = useState(bill?.payerName ?? '');
   const [accountId, setAccountId] = useState(bill?.accountId ?? '');
@@ -82,6 +83,7 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
     }));
     if (!name.trim()) return setError('Describe the bill.');
     if (!date) return setError('Choose the bill date.');
+    if (!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time)) return setError('Choose a valid transaction time.');
     if (!Number.isFinite(full) || full <= 0 || !Number.isFinite(mine) || mine <= 0
       || Math.round(full * 100) !== allocated) return setError('All shares must add up to the bill.');
     if (!categoryId || !expenseCategories.some((category) => category.id === categoryId))
@@ -92,7 +94,7 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
     if (parts.some((part) => !part.name || !Number.isFinite(part.share) || part.share <= 0))
       return setError('Give every friend a name and a share greater than zero.');
     const draft: SplitDraft = {
-      name: name.trim(), billDate: date, payer, payerName: payer === 'friend' ? payerName.trim() : null,
+      name: name.trim(), billDate: date, billTime: time, payer, payerName: payer === 'friend' ? payerName.trim() : null,
       total: full, myShare: mine, categoryId, accountId: payer === 'me' ? accountId : null,
       participants: parts,
     };
@@ -123,6 +125,7 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
     <div className="split-form-grid">
       <label className="split-wide">Bill description<input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} placeholder="e.g. Dinner with friends" /></label>
       <DatePicker label="Bill date" value={date} onChange={setDate} />
+      <TimePicker label="Transaction time" value={time} onChange={setTime} disabled={saving} clearable={false} />
       <label>Who paid?
         <Select value={payer} disabled={Boolean(bill)} onChange={(event) => setPayer(event.target.value as 'me' | 'friend')}>
           <option value="me">I paid the full bill</option><option value="friend">A friend paid</option>
