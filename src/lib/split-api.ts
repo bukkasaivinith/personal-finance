@@ -94,14 +94,15 @@ const splitBillColumns = `id,name,bill_date,bill_time,payer,payer_name,total_amo
   payments:split_payments(*)`;
 
 export async function loadSplitBillTotals(filters: { from: string; to: string; search: string },
-  signal: AbortSignal): Promise<{ received: number; waived: number }> {
+  signal: AbortSignal): Promise<{ received: number; waived: number; receivable: number }> {
   const { data, error } = await supabase.rpc('get_split_bill_totals', {
     p_from: filters.from || null, p_to: filters.to || null, p_search: filters.search.trim(),
   }).abortSignal(signal);
   if (error) fail(error, 'Could not load split bill totals.');
-  if (!data || !Number.isFinite(Number(data.received)) || !Number.isFinite(Number(data.waived)))
+  if (!data || !Number.isFinite(Number(data.received)) || !Number.isFinite(Number(data.waived))
+    || (data.receivable != null && !Number.isFinite(Number(data.receivable))))
     throw new Error('Could not load split bill totals.');
-  return { received: Number(data.received), waived: Number(data.waived) };
+  return { received: Number(data.received), waived: Number(data.waived), receivable: Number(data.receivable ?? 0) };
 }
 
 export async function loadSplitBills(ownerId: string, filters: { from: string; to: string; search: string },

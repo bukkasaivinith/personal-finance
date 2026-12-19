@@ -6,7 +6,7 @@
 .split-period-controls .finance-analytics-search { flex: 1 1 180px; }
 .split-period-controls .finance-period-actions { display: flex; gap: 8px; }
 .split-period-controls > p { margin-left: 0; }
-.split-totals { margin-bottom: 0; }
+.metrics-grid.split-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 0; }
 .split-totals .metric-value, .split-totals .metric-foot { display: block; }
 .split-totals .metric-value { overflow-wrap: anywhere; white-space: normal; }
 .split-totals .metric-foot { line-height: 1.5; }
@@ -120,6 +120,7 @@
   .split-editor .split-shares-heading { border-top: 0; padding-top: 0; }
 }
 @media (max-width: 1050px) {
+  .metrics-grid.split-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .split-bill-overview { gap: 18px; grid-template-columns: 1fr; }
   .split-bill-link { gap: 12px 18px; grid-template-columns: minmax(0, 1fr) 16px; }
   .split-bill-name { grid-column: 1; }
@@ -127,6 +128,7 @@
   .split-bill-summary-amounts { grid-column: 1 / -1; text-align: left; }
 }
 @media (max-width: 700px) {
+  .metrics-grid.split-totals { grid-template-columns: 1fr; }
   .split-period-controls .analytics-tabs { display: flex; flex-wrap: wrap; width: 100%; }
   .split-period-controls .analytics-tabs button { flex: 1 0 28%; }
   .split-period-controls .finance-analytics-search { flex-basis: 100%; }

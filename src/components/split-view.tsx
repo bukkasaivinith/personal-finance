@@ -378,7 +378,9 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
         customFrom={customFrom} customTo={customTo} onFrom={(value) => changeFilters({ from: value })} onTo={(value) => changeFilters({ to: value })}
         search={searchInput} onSearch={(value) => changeFilters({ search: value }, true)} periodLabel="Split bill period" searchLabel="Search split bills" />
     </div> : null}
-    {!billId ? <div className="metrics-grid two split-totals">
+    {!billId ? <div className="metrics-grid split-totals">
+      <Metric label="Total receivables" value={totals.data ? formatMoney(totals.data.receivable) : '—'}
+        foot="Still owed by friends for bills in this period" icon={<ArrowDownLeft size={17} />} />
       <Metric label="Total received" value={totals.data ? formatMoney(totals.data.received) : '—'}
         foot="Repayments received in selected period" icon={<ArrowDownLeft size={17} />} />
       <Metric label="Total waived off" value={totals.data ? formatMoney(totals.data.waived) : '—'}
