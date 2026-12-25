@@ -34,6 +34,19 @@
 .pending-row-open { align-items: center; background: none; border: 0; border-radius: 8px; color: inherit; display: flex; flex: 1; font: inherit; gap: 12px; min-width: 0; padding: 0; text-align: left; }
 .pending-row-open:hover .pending-person > strong { color: var(--green); text-decoration: underline; text-underline-offset: 4px; }
 .pending-row-open:focus-visible { outline: 2px solid var(--green); outline-offset: 5px; }
+.pending-row-chevron { color: var(--muted); flex-shrink: 0; }
+.pending-person-entry { border-top: 1px solid var(--line); }
+.pending-person-entry-line { align-items: center; display: flex; gap: 8px; }
+.pending-person-entry-open { align-items: center; background: transparent; border: 0; color: var(--ink); display: flex; flex: 1; font: inherit; gap: 16px; justify-content: space-between; min-width: 0; padding: 13px 2px; text-align: left; }
+.pending-person-entry-open:hover strong { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.pending-person-entry-open > span { display: grid; gap: 5px; min-width: 0; }
+.pending-person-entry-open strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.pending-person-entry-open small { color: var(--muted); font-size: 11px; }
+.pending-person-entry-open b { flex-shrink: 0; font-family: 'Playfair Display', Georgia, serif; font-size: 18px; font-weight: 500; }
+.pending-person-entry-actions { display: flex; flex-shrink: 0; gap: 3px; }
+.pending-person-entry-actions button:disabled { opacity: .4; }
+.pending-person-entries { border-top: 1px solid var(--line); margin-top: 14px; }
+.pending-person-entry:first-child { border-top: 0; }
 .pending-details-heading h3 { font-family: 'Playfair Display', Georgia, serif; font-size: 23px; font-weight: 500; margin: 0; }
 .pending-details-heading p { color: var(--muted); font-size: 12px; margin-top: 7px; }
 .pending-context { color: var(--muted); font-size: 12px; line-height: 1.8; }
