@@ -18,6 +18,11 @@
 .pending-person .pending-description { color: var(--ink); font-size: 11px; }
 .pending-person small { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 10px; gap: 8px; line-height: 1.7; }
 .pending-person small span { background: #f2f5ef; border: 1px solid var(--line); border-radius: 5px; color: var(--green); padding: 1px 6px; }
+.pending-person .pending-person-meta { gap: 6px; }
+.pending-person .pending-entry-count { background: transparent; border: 0; color: var(--muted); padding: 0; }
+.pending-person .pending-source-tag { font-size: 9px; line-height: 1.5; }
+.pending-person .pending-source-tag.manual { background: #f7f5f0; color: var(--muted); }
+.pending-person .pending-source-tag.ipo { background: #f8f3e8; color: #80622a; }
 .pending-amount { margin-left: auto; text-align: right; }
 .pending-amount strong { display: block; font-family: 'Playfair Display', Georgia, serif; font-size: 20px; font-weight: 500; }
 .pending-amount small { color: var(--muted); display: block; font-size: 10px; margin-top: 4px; }

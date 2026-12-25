@@ -282,7 +282,12 @@ export function PendingTransactions({ accounts, categories, standardTypes, onCha
       <div className="pending-rows">{data?.rows.map((person) => <article className="pending-row" key={person.id}>
         <button className="pending-row-open" type="button" aria-label={`View ${person.entry_count} pending entries for ${person.person}`} onClick={() => setSelectedPerson(person)}>
         <span className={`pending-direction ${person.direction}`} aria-label={person.direction === 'receive' ? 'Money to receive' : 'Money to pay'}>{person.direction === 'receive' ? <ArrowDownLeft size={19} /> : <ArrowUpRight size={19} />}</span>
-        <span className="pending-person"><strong>{person.person}</strong><small>{person.entry_count} {person.entry_count === 1 ? 'pending entry' : 'pending entries'}</small></span>
+        <span className="pending-person"><strong>{person.person}</strong><small className="pending-person-meta">
+          <span className="pending-entry-count">{person.entry_count} {person.entry_count === 1 ? 'pending entry' : 'pending entries'}</span>
+          {[...new Set(person.entries.map((entry) => entry.source))].map((source) => <span className={`pending-source-tag ${source}`} key={source}>
+            {source === 'split' ? 'Split bill' : source === 'ipo' ? 'IPO' : 'Manual'}
+          </span>)}
+        </small></span>
         <span className="pending-amount"><strong>{formatMoney(person.outstanding)}</strong><small>{person.direction === 'receive' ? 'To receive' : 'To pay'}</small></span>
         <ChevronRight className="pending-row-chevron" size={16} />
         </button>
