@@ -36,6 +36,7 @@ const RecurringView = lazy(() => import('@/components/planning-views').then((mod
 const SettingsView = lazy(() => import('@/components/planning-views').then((module) => ({ default: module.SettingsView })));
 const SavingsView = lazy(() => import('@/components/savings-view').then((module) => ({ default: module.SavingsView })));
 const SplitPage = lazy(() => import('@/components/split-view').then((module) => ({ default: module.SplitPage })));
+const SplitFriendsPage = lazy(() => import('@/components/split-view').then((module) => ({ default: module.SplitFriendsPage })));
 const PendingTransactions = lazy(() => import('@/components/pending-transactions').then((module) => ({ default: module.PendingTransactions })));
 const InvestmentsView = lazy(() => import('@/components/investments-view').then((module) => ({ default: module.InvestmentsView })));
 const IpoPortfolio = lazy(() => import('@/components/ipo-portfolio').then((module) => ({ default: module.IpoPortfolio })));
@@ -344,6 +345,8 @@ export default function App() {
       case 'splits':
       case 'split-detail':
         return <SplitPage key={currentRoute.params.billId ?? 'list'} billId={currentRoute.params.billId} accounts={accounts} categories={categories} standardTypes={standardTypes} onChanged={() => refresh()} />;
+      case 'split-friends':
+        return <SplitFriendsPage />;
       case 'pending':
         return <PendingTransactions accounts={accounts} categories={categories} standardTypes={standardTypes} onChanged={() => refresh()} />;
       case 'accounts':
@@ -520,7 +523,7 @@ export default function App() {
             <div className="eyebrow">{pageCopy[activeView].eyebrow}</div>
             <h1>{pageCopy[activeView].title}</h1>
           </div>
-          {activeView !== 'transactions' && activeView !== 'splits' && activeView !== 'split-detail' && activeView !== 'pending' && activeView !== 'main-dashboard' && !isWhiteboard && !isHabitPage && !isAthletePage && !isIpoSummary && activeView !== 'savings' ? (
+          {activeView !== 'transactions' && activeView !== 'splits' && activeView !== 'split-detail' && activeView !== 'split-friends' && activeView !== 'pending' && activeView !== 'main-dashboard' && !isWhiteboard && !isHabitPage && !isAthletePage && !isIpoSummary && activeView !== 'savings' ? (
             <div className="top-actions">
               <button className={`primary-button header-action${isIpoApplicationPage ? ' ipo-header-action' : ''}`} type="button"
                 aria-label={activeView === 'settings' ? 'Add transaction' : undefined}

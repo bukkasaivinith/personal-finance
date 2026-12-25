@@ -14,11 +14,37 @@ import { useCurrentFinanceProfile } from '@/lib/current-finance-profile';
 import { categoriesFor, currentTimeKey, formatDate, formatMoney, formatTime, isUsable, parseAmount, todayKey,
   type Account, type CategoryOption, type StandardTransactionType } from '@/lib/finance';
 import { createSplitBill, deleteSplitBill, deleteSplitPayment, loadSplitBill, loadSplitBills, loadSplitBillTotals,
-  loadSplitBillsForTransactions, recordedPaymentTime, recordSplitPayment, recordSplitWaiver, splitOutstanding, splitWaived, updateSplitBill,
-  type SplitBill, type SplitDraft, type SplitPayment } from '@/lib/split-api';
+  archiveSplitFriend, createSplitFriend, linkSplitPerson, loadSplitBillsForTransactions, loadSplitFriends,
+  loadUnlinkedSplitPeople, recordedPaymentTime, recordSplitPayment, recordSplitWaiver, splitOutstanding,
+  splitWaived, updateSplitBill, updateSplitFriend, type SplitBill, type SplitDraft, type SplitFriend,
+  type SplitPayment, type UnlinkedSplitPerson } from '@/lib/split-api';
 import './split-view.css';
 
-type SplitFields = { name: string; share: string; note: string; categoryId: string };
+type SplitFields = { friendId: string | null; name: string; share: string; note: string; categoryId: string };
+
+function SplitFriendPicker({ label, name, friendId, friends, usedFriendIds, onChange }: {
+  label: string; name: string; friendId: string | null; friends: SplitFriend[]; usedFriendIds: Set<string>;
+  onChange: (friend: SplitFriend | null, typedName?: string) => void;
+}) {
+  const [query, setQuery] = useState(name);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setQuery(name); }, [name, friendId]);
+  const options = friends.filter((friend) => (!usedFriendIds.has(friend.id) || friend.id === friendId)
+    && `${friend.name} ${friend.phone ?? ''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase().trim()));
+  return <div className="split-friend-picker">
+    <label>{label}<input role="combobox" aria-expanded={open} aria-autocomplete="list" value={query} maxLength={80}
+      onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+      onChange={(event) => { setQuery(event.target.value); onChange(null, event.target.value); setOpen(true); }}
+      placeholder="Search or type a one-time name" /></label>
+    {open ? <div className="split-friend-options" role="listbox" aria-label={`${label} saved friends`}>
+      {options.map((friend) => <button key={friend.id} type="button" role="option" aria-selected={friend.id === friendId}
+        onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(friend); setQuery(friend.name); setOpen(false); }}>
+        <strong>{friend.name}</strong>{friend.phone ? <small>{friend.phone}</small> : null}
+      </button>)}
+      {!options.length ? <p>No saved friends match. This name will be used for this bill only.</p> : null}
+    </div> : null}
+  </div>;
+}
 
 function equalShares(total: string, count: number): number[] {
   const cents = Math.round((parseAmount(total) || 0) * 100);
@@ -31,6 +57,10 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
   accounts: Account[]; categories: CategoryOption[]; standardTypes: StandardTransactionType[];
   bill?: SplitBill; onSaved: () => void | Promise<void>; onCancel: () => void;
 }) {
+  const ownerId = useCurrentFinanceProfile()?.id;
+  const friendsRequest = useCallback((signal: AbortSignal) => ownerId ? loadSplitFriends(ownerId, signal) : Promise.resolve([]), [ownerId]);
+  const { data: loadedFriends } = useFinanceReport(ownerId ? friendsRequest : null);
+  const friends = loadedFriends ?? [];
   const expenseType = standardTypes.find((type) => type.kind === 'expense');
   const expenseCategories = expenseType ? categoriesFor(categories.filter(isUsable), expenseType.id) : [];
   const usableAccounts = accounts.filter(isUsable);
@@ -39,14 +69,15 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
   const [time, setTime] = useState(bill?.billTime ?? currentTimeKey());
   const [payer, setPayer] = useState<'me' | 'friend'>(bill?.payer ?? 'me');
   const [payerName, setPayerName] = useState(bill?.payerName ?? '');
+  const [payerFriendId, setPayerFriendId] = useState(bill?.payerFriendId ?? null);
   const [accountId, setAccountId] = useState(bill?.accountId ?? '');
   const [categoryId, setCategoryId] = useState(bill?.categoryId ?? '');
   const [total, setTotal] = useState(bill ? String(bill.total) : '');
   const [myShare, setMyShare] = useState(bill ? String(bill.myShare) : '');
   const [people, setPeople] = useState<SplitFields[]>(bill
-    ? bill.participants.map((part) => ({ name: part.name, share: String(part.share), note: part.note,
+    ? bill.participants.map((part) => ({ friendId: part.friendId, name: part.name, share: String(part.share), note: part.note,
       categoryId: part.categoryId ?? '' }))
-    : [{ name: '', share: '', note: '', categoryId: '' }]);
+    : [{ friendId: null, name: '', share: '', note: '', categoryId: '' }]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const requestId = useRef(crypto.randomUUID());
@@ -64,7 +95,7 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
   function changeCount(nextCount: number) {
     const safe = Math.max(1, Math.min(30, nextCount || 1));
     const next = Array.from({ length: safe }, (_, index) => people[index] ?? {
-      name: '', share: '', note: '', categoryId: '',
+      friendId: null, name: '', share: '', note: '', categoryId: '',
     });
     distribute(total, next);
   }
@@ -78,7 +109,7 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
     const full = parseAmount(total);
     const mine = parseAmount(myShare);
     const parts = people.map((part) => ({
-      name: part.name.trim(), note: part.note.trim(), categoryId: part.categoryId || null,
+      friendId: part.friendId, name: part.name.trim(), note: part.note.trim(), categoryId: part.categoryId || null,
       share: parseAmount(part.share),
     }));
     if (!name.trim()) return setError('Describe the bill.');
@@ -94,7 +125,8 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
     if (parts.some((part) => !part.name || !Number.isFinite(part.share) || part.share <= 0))
       return setError('Give every friend a name and a share greater than zero.');
     const draft: SplitDraft = {
-      name: name.trim(), billDate: date, billTime: time, payer, payerName: payer === 'friend' ? payerName.trim() : null,
+      name: name.trim(), billDate: date, billTime: time, payer,
+      payerName: payer === 'friend' ? payerName.trim() : null, payerFriendId: payer === 'friend' ? payerFriendId : null,
       total: full, myShare: mine, categoryId, accountId: payer === 'me' ? accountId : null,
       participants: parts,
     };
@@ -134,8 +166,10 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
       {payer === 'me' ? <label>Paid from account
         <Select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
           <option value="">Choose account</option>{usableAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-        </Select>
-      </label> : <label>Friend who paid<input value={payerName} maxLength={80} onChange={(event) => setPayerName(event.target.value)} placeholder="Friend’s name" /></label>}
+      </Select>
+      </label> : <SplitFriendPicker label="Friend who paid" name={payerName} friendId={payerFriendId}
+        friends={friends} usedFriendIds={new Set(people.map((person) => person.friendId).filter((id): id is string => Boolean(id)))}
+        onChange={(friend, typedName) => { setPayerFriendId(friend?.id ?? null); setPayerName(friend?.name ?? typedName ?? ''); }} />}
       <label>Expense category for my share
         <Select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
           <option value="">Choose category</option>{expenseCategories.map((category) => <option key={category.id} value={category.id}>{category.emoji} {category.name}</option>)}
@@ -158,7 +192,10 @@ export function SplitBillForm({ accounts, categories, standardTypes, bill, onSav
       <label>Amount (₹)<RupeeInput value={myShare} onValueChange={setMyShare} placeholder="0" /></label>
     </div>
     {people.map((part, index) => <div className="split-share-row" key={index}>
-      <label>Friend {index + 1}<input value={part.name} maxLength={80} onChange={(event) => changePerson(index, { name: event.target.value })} placeholder="Name" /></label>
+      <SplitFriendPicker label={`Friend ${index + 1}`} name={part.name} friendId={part.friendId} friends={friends}
+        usedFriendIds={new Set([...people.filter((_, personIndex) => personIndex !== index).map((person) => person.friendId),
+          payer === 'friend' ? payerFriendId : null].filter((id): id is string => Boolean(id)))}
+        onChange={(friend, typedName) => changePerson(index, { friendId: friend?.id ?? null, name: friend?.name ?? typedName ?? '' })} />
       <label>Share (₹)<RupeeInput value={part.share} onValueChange={(share) => changePerson(index, { share })} placeholder="0" /></label>
       <details className="split-person-options"><summary>Category & note <ChevronRight size={13} /></summary><div>
       <label>Category
@@ -370,7 +407,8 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
   return <section className="split-page">
     {billId ? <Link className="text-button split-back" to={listPath}><ArrowLeft size={16} /> Back to bills</Link> : <div className="split-page-heading"><div><h2>Your bills</h2>
       <p>Your share and outstanding payments.</p></div>
-      <button className="primary-button" type="button" onClick={() => setEditing('new')}><Plus size={17} /> Split a bill</button>
+      <div className="split-page-heading-actions"><Link className="secondary-button" to={viewPaths['split-friends']}>Friends</Link>
+        <button className="primary-button" type="button" onClick={() => setEditing('new')}><Plus size={17} /> Split a bill</button></div>
     </div>}
     {!billId ? <div className="surface-card analytics-controls split-period-controls">
       <FinancePeriodControls range={range} onRange={(value) => changeFilters({ period: value, offset: '' })}
@@ -450,6 +488,99 @@ export function SplitPage({ accounts, categories, standardTypes, onChanged, star
     })}</div>
     {!billId && (page > 0 || bills?.length === 50) ? <div className="table-pagination"><button className="secondary-button" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous page</button>
       <button className="secondary-button" type="button" disabled={(bills?.length ?? 0) < 50} onClick={() => setPage(page + 1)}>Next page</button></div> : null}
+  </section>;
+}
+
+export function SplitFriendsPage() {
+  const ownerId = useCurrentFinanceProfile()?.id;
+  const [revision, setRevision] = useState(0);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [editingFriend, setEditingFriend] = useState<string | null>(null);
+  const [linkChoices, setLinkChoices] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const friendsRequest = useCallback((signal: AbortSignal) => ownerId ? loadSplitFriends(ownerId, signal) : Promise.resolve([]), [ownerId]);
+  const unlinkedRequest = useCallback((signal: AbortSignal) => loadUnlinkedSplitPeople(signal), []);
+  const friendsReport = useFinanceReport(ownerId ? friendsRequest : null, revision);
+  const unlinkedReport = useFinanceReport(ownerId ? unlinkedRequest : null, revision);
+  const friends = friendsReport.data ?? [];
+  const unlinked = unlinkedReport.data ?? [];
+
+  function edit(friend: SplitFriend) {
+    setEditingFriend(friend.id);
+    setName(friend.name);
+    setPhone(friend.phone ?? '');
+    setError('');
+  }
+
+  async function saveFriend(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!name.trim()) { setError('Enter your friend’s name.'); return; }
+    setBusy(true); setError('');
+    try {
+      if (editingFriend) await updateSplitFriend(editingFriend, name, phone);
+      else await createSplitFriend(name, phone);
+      setName(''); setPhone(''); setEditingFriend(null); setRevision((current) => current + 1);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not save this friend.'); }
+    finally { setBusy(false); }
+  }
+
+  async function removeFriend(friend: SplitFriend) {
+    if (!window.confirm(`Remove ${friend.name} from future friend selection? Their split history will stay.`)) return;
+    setBusy(true); setError('');
+    try { await archiveSplitFriend(friend.id); setRevision((current) => current + 1); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not remove this friend.'); }
+    finally { setBusy(false); }
+  }
+
+  async function linkEntry(entry: UnlinkedSplitPerson) {
+    const friendId = linkChoices[entry.participantId ?? entry.billId];
+    if (!friendId) return;
+    setBusy(true); setError('');
+    try { await linkSplitPerson(entry, friendId); setRevision((current) => current + 1); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not link this split entry.'); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="split-page split-friends-page">
+    <div className="split-page-heading"><div><h2>Friends</h2><p>Save friends for quicker split bills. Names can still be entered for a single bill.</p></div>
+      <Link className="secondary-button" to={viewPaths.splits}><ArrowLeft size={15} /> Back to bills</Link></div>
+    {error || friendsReport.error || unlinkedReport.error ? <p className="form-error" role="alert">{error || friendsReport.error || unlinkedReport.error}</p> : null}
+    <section className="surface-card split-friends-card">
+      <div className="split-section-title"><h3>{editingFriend ? 'Edit friend' : 'Add a friend'}</h3></div>
+      <form className="split-friend-form" onSubmit={(event) => void saveFriend(event)}>
+        <label>Friend’s name<input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} placeholder="Name" required /></label>
+        <label>Phone number (optional)<input type="tel" value={phone} maxLength={32} onChange={(event) => setPhone(event.target.value)} placeholder="Phone number" /></label>
+        <div className="split-friend-actions"><button className="primary-button" type="submit" disabled={busy}>{editingFriend ? 'Save changes' : 'Save friend'}</button>
+          {editingFriend ? <button className="text-button" type="button" disabled={busy} onClick={() => { setEditingFriend(null); setName(''); setPhone(''); }}>Cancel edit</button> : null}</div>
+      </form>
+      <div className="split-friend-list" aria-label="Saved friends">
+        {friends.map((friend) => <div className="split-friend-row" key={friend.id}>
+          <div><strong>{friend.name}</strong>{friend.phone ? <small>{friend.phone}</small> : null}</div>
+          <div><button className="text-button" type="button" disabled={busy} onClick={() => edit(friend)}><Pencil size={14} /> Edit</button>
+            <button className="text-button danger" type="button" disabled={busy} onClick={() => void removeFriend(friend)}><Trash2 size={14} /> Remove</button></div>
+        </div>)}
+        {!friendsReport.loading && !friends.length ? <p className="card-note">No saved friends yet.</p> : null}
+      </div>
+    </section>
+    <section className="surface-card split-friends-card">
+      <div className="split-section-title"><h3>Link past split entries</h3><p>Connect older names to a saved friend. Editing that friend later will update the linked split history.</p></div>
+      <div className="split-unlinked-list">
+        {unlinked.map((entry) => {
+          const key = entry.participantId ?? entry.billId;
+          return <div className="split-unlinked-row" key={`${entry.billId}:${key}`}>
+            <div><strong>{entry.name}</strong><small>{entry.billName} · {formatDate(entry.billDate)}</small></div>
+            <Select aria-label={`Saved friend for ${entry.name} in ${entry.billName}`} value={linkChoices[key] ?? ''}
+              onChange={(event) => setLinkChoices((current) => ({ ...current, [key]: event.target.value }))}>
+              <option value="">Choose saved friend</option>{friends.map((friend) => <option key={friend.id} value={friend.id}>{friend.name}{friend.phone ? ` · ${friend.phone}` : ''}</option>)}
+            </Select>
+            <button className="secondary-button" type="button" disabled={busy || !linkChoices[key] || !friends.length} onClick={() => void linkEntry(entry)}>Link</button>
+          </div>;
+        })}
+        {!unlinkedReport.loading && !unlinked.length ? <p className="card-note">All past split names are linked, or there are no split entries yet.</p> : null}
+      </div>
+    </section>
   </section>;
 }
 
